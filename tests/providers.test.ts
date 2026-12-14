@@ -206,7 +206,7 @@ test('ambiguous Vapi create preserves identity and spend across worker restart w
       concurrency: 1,
       retryLimit: 1,
       startHour: 0,
-      endHour: 23,
+      endHour: 24,
       weekdays: [1, 2, 3, 4, 5, 6, 7],
     });
     const l = await insert(tx, 'contacts', {

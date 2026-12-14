@@ -124,7 +124,9 @@ test('CSV → reviewed lead → campaign → simulated call → draft → reply 
   await page
     .getByLabel('Contact', { exact: true })
     .selectOption({ label: `${company} · ${person}` });
-  await page.getByLabel('Requested start').fill('2027-01-12T10:00');
+  await page
+    .getByLabel('Requested start')
+    .fill(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) + 'T10:00');
   await page.getByRole('button', { name: 'Save pending request' }).click();
   await expect(page.locator('.meeting-card').filter({ hasText: company })).toContainText(
     'Pending request',
