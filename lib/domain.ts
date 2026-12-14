@@ -187,7 +187,13 @@ export async function applyCallEvent(tx: Tx, call: Entity, event: Data, key: str
   await insert(
     tx,
     'call_events',
-    { eventKey: key, type: event.type, status: event.status, receivedAt: new Date().toISOString() },
+    {
+      callId: call.id,
+      eventKey: key,
+      type: event.type,
+      status: event.status,
+      receivedAt: new Date().toISOString(),
+    },
     call.contact_id || undefined,
   );
   const current = await get(tx, 'calls', call.id);
@@ -202,6 +208,7 @@ export async function applyCallEvent(tx: Tx, call: Entity, event: Data, key: str
   const status = event.type === 'end-of-call-report' ? 'ended' : event.status;
   if (status && rank[status] !== undefined && rank[status] >= (rank[current.data.status] ?? 0))
     d.status = status;
+  if (status === 'in-progress') d.providerConnected = true;
   if (event.type === 'transcript' && event.transcriptType === 'final')
     d.transcript = [
       ...(current.data.transcript || []),
@@ -236,16 +243,33 @@ export async function applyCallEvent(tx: Tx, call: Entity, event: Data, key: str
       typeof event.analysis?.summary === 'string'
         ? event.analysis.summary
         : current.data.summary || 'Call ended. Analysis pending or unavailable.';
-    d.providerConnected = !!d.startedAt;
+    d.providerConnected =
+      current.data.providerConnected === true ||
+      d.humanContact === true ||
+      d.outcome === 'voicemail'
+        ? true
+        : (current.data.providerConnected ?? null);
     if (!current.data.finalized) d.finalized = true;
     if (d.analysis && !current.data.analysisApplied) {
       d.analysisApplied = true;
       const lead = await get(tx, 'contacts', call.contact_id!);
       if (!(await isSuppressed(tx, lead))) {
-        if (d.humanContact === true)
-          await patch(tx, 'contacts', lead.id, {
+        if (d.humanContact === true) {
+          const updates: Data = {
             stage: d.outcome === 'qualified' ? 'Qualified' : 'Contacted',
-          });
+            aiSuggested: d.analysis,
+            extractionSourceCallId: call.id,
+          };
+          for (const [field, extracted] of [
+            ['equipment', 'existingSystem'],
+            ['painPoints', 'painPoints'],
+            ['timeline', 'timeline'],
+            ['role', 'role'],
+          ] as const)
+            if ((!lead.data[field] || lead.data[field] === 'Unknown') && d.analysis[extracted])
+              updates[field] = d.analysis[extracted];
+          await patch(tx, 'contacts', lead.id, updates);
+        }
         if (d.analysis?.requestedNextAction)
           await insert(
             tx,
@@ -260,20 +284,37 @@ export async function applyCallEvent(tx: Tx, call: Entity, event: Data, key: str
             lead.id,
           );
         if (d.humanContact === true && ['email', 'sms'].includes(d.analysis?.preferredChannel)) {
-          await insert(
+          const channel = d.analysis.preferredChannel;
+          const template = (await list(tx, 'templates')).find(
+            (t) =>
+              t.data.approved &&
+              t.data.automationEnabled &&
+              t.data.channel === channel &&
+              (t.data.outcomes || []).includes(d.outcome),
+          );
+          const canAutomate =
+            !!template &&
+            lead.data[channel + 'Permission'] &&
+            !(await settings(tx)).data.stopOutreach;
+          const message = await insert(
             tx,
             'messages',
             {
-              channel: d.analysis.preferredChannel,
+              channel,
               direction: 'outbound',
-              status: 'draft',
+              status: canAutomate ? 'scheduled' : 'draft',
               subject: 'Requested follow-up from World Technologies',
-              body: 'Thank you for your time. An engineer can review your water-treatment requirements. Please let us know a suitable time for a follow-up.',
+              body:
+                template?.data.body ||
+                'Thank you for your time. An engineer can review your water-treatment requirements. Please let us know a suitable time for a follow-up.',
               callId: call.id,
+              templateId: template?.id || null,
               simulated: current.data.simulated,
             },
             lead.id,
           );
+          if (canAutomate)
+            await enqueue(tx, 'send', lead.id, { messageId: message.id }, `send:${message.id}`);
         }
       }
     }
@@ -309,6 +350,20 @@ export async function applyCallEvent(tx: Tx, call: Entity, event: Data, key: str
       }
     }
     const usage = (await list(tx, 'usage')).find((x) => x.data.callId === call.id);
+    if (!usage && d.providerCostUsd != null)
+      await insert(
+        tx,
+        'usage',
+        {
+          callId: call.id,
+          campaignId: call.data.campaignId,
+          actualUsd: d.providerCostUsd,
+          reservedUsd: 0,
+          currency: 'USD',
+          simulated: current.data.simulated,
+        },
+        call.contact_id || undefined,
+      );
     if (usage && d.providerCostUsd != null)
       await patch(tx, 'usage', usage.id, { actualUsd: d.providerCostUsd, reservedUsd: 0 });
   }
@@ -441,6 +496,41 @@ export async function action(ctx: Context, tx: Tx, input: Data): Promise<any> {
         l.id,
         { campaignId: c.id, agentVersionId: c.data.agentVersionId },
         `demo-call:${randomUUID()}`,
+      );
+    }
+    case 'saveTemplate': {
+      writeAccess(ctx, true);
+      const d = z
+        .object({
+          name: z.string().min(1).max(200),
+          channel: z.enum(['email', 'sms']),
+          body: z.string().min(1).max(5000),
+          approved: z.boolean(),
+          automationEnabled: z.boolean(),
+          outcomes: z.array(z.enum(['qualified', 'callback'])).max(2),
+        })
+        .parse(input.data);
+      if (d.automationEnabled && (!d.approved || !d.outcomes.length))
+        throw new Error('Automation requires an approved template and defined outcomes');
+      return input.id
+        ? patch(tx, 'templates', z.uuid().parse(input.id), d)
+        : insert(tx, 'templates', d);
+    }
+    case 'scheduleCallback': {
+      const lead = await get(tx, 'contacts', z.uuid().parse(input.id));
+      const c = await get(tx, 'campaigns', z.uuid().parse(input.campaignId));
+      const due = new Date(z.iso.datetime({ offset: true }).parse(input.dueAt));
+      if (due <= new Date()) throw new Error('Callback must be in the future');
+      if ((await eligibility(tx, lead, c, new Date(), false, true)).length)
+        throw new Error('Contact is not eligible for a callback');
+      await patch(tx, 'campaigns', c.id, { status: 'Running' });
+      return enqueue(
+        tx,
+        'call',
+        lead.id,
+        { campaignId: c.id, agentVersionId: c.data.agentVersionId, requestedCallback: true },
+        `callback:${lead.id}:${due.toISOString()}`,
+        nextWindow(due, { ...(await settings(tx)).data, ...c.data }),
       );
     }
     case 'createDraft': {
@@ -606,9 +696,23 @@ export async function action(ctx: Context, tx: Tx, input: Data): Promise<any> {
         activatedAt: new Date().toISOString(),
       });
     }
-    case 'cancelJob':
-      await tx`update jobs set state='cancelled',updated_at=now() where id=${z.uuid().parse(input.id)} and org_id=${ctx.orgId} and state in ('queued','failed')`;
+    case 'cancelJob': {
+      const [j] =
+        await tx`select * from jobs where id=${z.uuid().parse(input.id)} and org_id=${ctx.orgId} for update`;
+      if (!j || !['queued', 'failed'].includes(j.state))
+        throw new Error(
+          'Job is already processing or requires reconciliation; it cannot be cancelled as pending work',
+        );
+      await tx`update jobs set state='cancelled',updated_at=now() where id=${j.id} and org_id=${ctx.orgId}`;
+      if (j.kind === 'send')
+        await patch(tx, 'messages', j.payload.messageId, { status: 'cancelled' });
+      if (j.kind === 'book')
+        await patch(tx, 'meetings', j.payload.meetingId, {
+          status: 'Pending request',
+          error: 'Queued booking cancelled by operator',
+        });
       return { ok: true };
+    }
     case 'retryJob': {
       const [j] =
         await tx`select * from jobs where id=${z.uuid().parse(input.id)} and org_id=${ctx.orgId}`;
@@ -621,6 +725,13 @@ export async function action(ctx: Context, tx: Tx, input: Data): Promise<any> {
         throw new Error(
           'Only definitively failed jobs without provider acceptance can retry. Ambiguous jobs require reconciliation.',
         );
+      if (j.kind === 'send')
+        await patch(tx, 'messages', j.payload.messageId, {
+          status: 'scheduled',
+          deliveryError: null,
+        });
+      if (j.kind === 'book')
+        await patch(tx, 'meetings', j.payload.meetingId, { status: 'Booking queued', error: null });
       await tx`update jobs set state='queued',error=null,run_at=now() where id=${j.id} and org_id=${ctx.orgId}`;
       return { ok: true };
     }

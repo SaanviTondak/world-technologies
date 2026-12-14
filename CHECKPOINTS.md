@@ -11,3 +11,15 @@ Branch: `feat/world-technologies-ai-sales`.
 - Next: browser end-to-end flow; failure-path review; retention tooling; provider setup docs; final verification.
 
 Demo startup currently uses three terminals: `npm run db:start`; `npm run setup && npm run dev`; `npm run worker`.
+
+## Provider hardening and release verification — 2026-12-14
+
+- Actual SDK HTTP contracts verified with network-isolated fixtures: Vapi saved assistant/call and private artifact redirect, Resend send/idempotency/receiving route, Twilio SMS, Google free/busy and deterministic booking recovery.
+- Durable preparation/reservations survive ambiguous call acceptance; expired jobs never trigger blind paid retries. Added bounded retry scheduling, explicit requested callbacks, permission-gated approved template automation, truthful failures and safe cancellation and read-only operator reconciliation for calls/calendar.
+- Added admin-only configuration policies, private Supabase Storage provisioning, setup/member commands, retention and scoped erasure tooling, pinned packages, Docker/Supabase examples and CI workflow.
+- Fixed navigation/form accessibility and inspected desktop/mobile screenshots. Entire frontend demo flow passes on both development and production servers.
+- Final checks: 35 unit/database/provider tests; 3 browser tests; formatting; lint; type generation/typecheck; production build; npm audit (zero vulnerabilities). Also verified public website draft ingestion, retention dry-run and fictional-contact erasure CLI. Build emits a harmless warning about an unrelated lockfile outside this repository; it is ignored by Next.js.
+- README, ARCHITECTURE, INTEGRATIONS and TESTING describe operation and limits. Docker/hosted Supabase and credentialed account tests remain unexecuted. No real outreach, booking, purchase or public deployment occurred.
+- Owner next steps: separate Supabase test project and invited admin; initialise org; provision carrier/number and SMS sender; configure Vapi credential, Resend DNS/receiving and Google OAuth; publish reviewed saved assistants; populate owner-only allowlist; explicitly activate restricted outreach. See INTEGRATIONS.md before any account test.
+
+The feature branch and `git log` are the source of truth for checkpoint commit IDs. Local database, screenshots, logs, generated histories and secrets are excluded from Git.

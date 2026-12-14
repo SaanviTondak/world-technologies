@@ -1,0 +1,39 @@
+name: Verify workspace
+on:
+  push:
+    branches: ['feat/**']
+  pull_request:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: local-demo-only
+        ports: ['55432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      APP_MODE: demo
+      DATABASE_URL: postgres://postgres:local-demo-only@127.0.0.1:55432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run setup
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          npm start > /tmp/workspace-web.log 2>&1 &
+          npm run worker > /tmp/workspace-worker.log 2>&1 &
+          for i in {1..40}; do curl -fsS http://127.0.0.1:3000/api/workspace > /dev/null && break; sleep 1; done
+          npm run test:browser

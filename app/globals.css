@@ -1899,3 +1899,46 @@ hr {
     padding: 28px;
   }
 }
+/* Readable operational data on dense desktop views. */
+td {
+  font-size: 12px;
+}
+th {
+  font-size: 10px;
+}
+.cell-link {
+  font-size: 12px;
+}
+.cell-link > span {
+  font-size: 10px;
+}
+.stat-top {
+  font-size: 12px;
+}
+.stat small {
+  font-size: 10px;
+}
+.next-task strong {
+  font-size: 12px;
+}
+.next-task small {
+  font-size: 10px;
+}
+.field > label {
+  font-weight: 550;
+}
+.message-row strong {
+  font-size: 12px;
+}
+.task-row strong {
+  font-size: 12px;
+}
+.panel-heading p {
+  font-size: 11px;
+}
+.integration-row strong {
+  font-size: 12px;
+}
+.chip {
+  font-size: 10px;
+}

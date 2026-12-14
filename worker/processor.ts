@@ -36,6 +36,35 @@ export async function tick() {
       const [org] = await tx`select * from organisations where id=${ctx.orgId}`;
       if (!org || org.mode !== mode())
         throw new Error('Organisation mode does not match process mode');
+      if (job.kind === 'send') {
+        const m = await get(tx, 'messages', job.payload.messageId);
+        const target = await assertMessageAllowed(tx, m);
+        if (mode() !== 'demo')
+          assertDestination(m.data.channel === 'email' ? target.data.email : target.data.phone);
+        const prior = (await list(tx, 'usage')).find((x) => x.data.messageId === m.id);
+        if (prior?.data.reservedUsd > 0) return;
+        const reserve =
+          m.data.channel === 'sms' ? (s.estimatedSmsUsd ?? 0.1) : (s.estimatedEmailUsd ?? 0.002);
+        const total = (await list(tx, 'usage')).reduce(
+          (n, x) => n + Number(x.data.actualUsd ?? x.data.reservedUsd ?? 0),
+          0,
+        );
+        if (total + reserve > s.budgetUsd) throw new Error('USD spend cap exceeded');
+        if (prior) await patch(tx, 'usage', prior.id, { reservedUsd: reserve });
+        else
+          await insert(
+            tx,
+            'usage',
+            {
+              messageId: m.id,
+              reservedUsd: reserve,
+              currency: 'USD',
+              simulated: mode() === 'demo',
+            },
+            target.id,
+          );
+        return;
+      }
       if (job.kind !== 'call') return;
       const lead = await get(tx, 'contacts', job.contact_id);
       const c = await get(tx, 'campaigns', job.payload.campaignId);
@@ -124,10 +153,18 @@ export async function tick() {
       const s = (await settings(tx)).data;
       const lead = job.contact_id ? await get(tx, 'contacts', job.contact_id) : null;
       if (s.stopOutreach) throw new Error('Global stop is on');
+      const reservedTotal = (await list(tx, 'usage')).reduce(
+        (n, x) => n + Number(x.data.actualUsd ?? x.data.reservedUsd ?? 0),
+        0,
+      );
+      if (reservedTotal > s.budgetUsd)
+        throw new Error('USD cap changed or was exceeded before dispatch');
       if (lead && (await isSuppressed(tx, lead)))
         throw new Error('Contact suppressed immediately before dispatch');
       if (job.kind === 'call') {
         const call = await get(tx, 'calls', preparedCall!.id);
+        if (!lead?.data.voicePermission || !lead.data.basis)
+          throw new Error('Voice permission revoked before dispatch');
         const c = await get(tx, 'campaigns', job.payload.campaignId);
         if (c.data.status !== 'Running') throw new Error('Campaign paused before dispatch');
         if (mode() !== 'demo' && (!s.activated || !inWindow(new Date(), { ...s, ...c.data })))
@@ -212,19 +249,6 @@ export async function tick() {
         const target = await assertMessageAllowed(tx, m);
         if (mode() !== 'demo')
           assertDestination(m.data.channel === 'email' ? target.data.email : target.data.phone);
-        const reserve =
-          m.data.channel === 'sms' ? (s.estimatedSmsUsd ?? 0.1) : (s.estimatedEmailUsd ?? 0.002);
-        const total = (await list(tx, 'usage')).reduce(
-          (n, x) => n + Number(x.data.actualUsd ?? x.data.reservedUsd ?? 0),
-          0,
-        );
-        if (total + reserve > s.budgetUsd) throw new Error('USD spend cap exceeded');
-        await insert(
-          tx,
-          'usage',
-          { messageId: m.id, reservedUsd: reserve, currency: 'USD', simulated: mode() === 'demo' },
-          target.id,
-        );
         if (mode() === 'demo')
           await patch(tx, 'messages', m.id, {
             status: 'simulated-delivered',
@@ -235,7 +259,10 @@ export async function tick() {
           dispatched = true;
           if (m.data.channel === 'email') {
             const r = await sendEmail(m, target);
-            if (r.error) throw new Error(`Resend rejected message (${r.error.name})`);
+            if (r.error)
+              throw Object.assign(new Error(`Resend rejected message (${r.error.name})`), {
+                definite: true,
+              });
             if (!r.data?.id) throw new Error('Ambiguous email response');
             await patch(tx, 'messages', m.id, { status: 'sent', providerId: r.data.id });
             await tx`update jobs set provider_id=${r.data.id} where id=${job.id} and org_id=${ctx.orgId}`;
@@ -262,6 +289,12 @@ export async function tick() {
     });
   } catch (e) {
     const error = e instanceof Error ? e.message : 'Worker failed';
+    if (
+      (e as { definite?: boolean }).definite ||
+      error.startsWith('Calendar conflict:') ||
+      (e as { statusCode?: number }).statusCode === 400
+    )
+      dispatched = false;
     await sql`update jobs set state=${dispatched ? 'ambiguous' : 'failed'},error=${error.slice(0, 500)},lease_until=null,updated_at=now() where id=${job.id}`;
     await tenant(ctx, async (tx) => {
       if (preparedCall) {
@@ -276,9 +309,17 @@ export async function tick() {
       }
       if (job.kind === 'book')
         await patch(tx, 'meetings', job.payload.meetingId, {
-          status: dispatched ? 'Reconciliation required' : 'Failed',
+          status: error.startsWith('Calendar conflict:')
+            ? 'Conflict'
+            : dispatched
+              ? 'Reconciliation required'
+              : 'Failed',
           error: error.slice(0, 300),
         });
+      if (job.kind === 'send' && !dispatched) {
+        const u = (await list(tx, 'usage')).find((x) => x.data.messageId === job.payload.messageId);
+        if (u) await patch(tx, 'usage', u.id, { reservedUsd: 0 });
+      }
       if (job.kind === 'send')
         await patch(tx, 'messages', job.payload.messageId, {
           status: dispatched ? 'reconciliation-required' : 'failed',

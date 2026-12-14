@@ -28,7 +28,7 @@ export async function context(req: NextRequest): Promise<Context> {
   const { data, error } = await supabaseAuth().auth.getUser(token);
   if (error || !data.user) throw new Error('Unauthenticated: sign in again');
   const rows =
-    await sql`select org_id,user_id,role from memberships where user_id=${data.user.id} and org_id=${required('WORKSPACE_ORG_ID')}`;
+    await sql`select m.org_id,m.user_id,m.role from memberships m join organisations o on o.id=m.org_id where m.user_id=${data.user.id} and m.org_id=${required('WORKSPACE_ORG_ID')} and o.mode=${mode()}`;
   if (!rows[0]) throw new Error('Permission denied: no organisation membership');
   return { orgId: rows[0].org_id, userId: data.user.id, role: rows[0].role };
 }

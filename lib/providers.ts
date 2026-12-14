@@ -119,9 +119,11 @@ export async function bookCalendar(meeting: Entity) {
   const path = `calendars/${encodeURIComponent(required('GOOGLE_CALENDAR_ID'))}/events`;
   const eventId = meeting.id.replaceAll('-', '');
   const existing = await google(`${path}/${eventId}`);
+  if (existing?.status === 'cancelled')
+    throw new Error('Calendar conflict: existing event was cancelled; staff review required');
   if (existing) return { id: existing.id || eventId, status: 'confirmed' };
   const slots = await availableSlots(new Date(meeting.data.start));
-  if (!slots.some((x) => x.start === meeting.data.start))
+  if (!slots.some((x) => new Date(x.start).getTime() === new Date(meeting.data.start).getTime()))
     throw new Error('Calendar conflict: requested slot is unavailable');
   const result = await google(path + '?sendUpdates=none', {
     id: eventId,
@@ -138,4 +140,34 @@ export async function bookCalendar(meeting: Entity) {
 }
 export async function reconcileCall(providerId: string) {
   return vapi().calls.get({ id: providerId }, { maxRetries: 0, timeoutInSeconds: 10 });
+}
+/** Resolve a fresh signed artifact redirect; never forward the private API key to storage. */
+export async function recordingDownloadUrl(providerId: string) {
+  const r = await fetch(
+    `https://api.vapi.ai/call/${encodeURIComponent(providerId)}/mono-recording`,
+    {
+      headers: { Authorization: `Bearer ${required('VAPI_API_KEY')}` },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(8000),
+    },
+  );
+  if (r.status !== 302 || !r.headers.get('location'))
+    throw new Error('Recording disabled, unavailable, or not retained at provider');
+  return r.headers.get('location')!;
+}
+export async function deleteCalendarEvent(providerId: string) {
+  await google(
+    `calendars/${encodeURIComponent(required('GOOGLE_CALENDAR_ID'))}/events/${encodeURIComponent(providerId)}?sendUpdates=none`,
+    undefined,
+    'DELETE',
+  );
+}
+/** Read-only recovery for an ambiguous insert; never creates a second event. */
+export async function lookupCalendarEvent(meetingId: string) {
+  const id = meetingId.replaceAll('-', '');
+  const event = await google(
+    `calendars/${encodeURIComponent(required('GOOGLE_CALENDAR_ID'))}/events/${id}`,
+  );
+  if (event?.status === 'cancelled') throw new Error('Calendar conflict: event was cancelled');
+  return event?.id === id ? event : null;
 }

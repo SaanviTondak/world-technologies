@@ -18,6 +18,7 @@ export async function safeFetch(
     const request = https.get(
       u,
       {
+        family: address.family,
         lookup: (_hostname, _options, callback) => callback(null, address.address, address.family),
         timeout: 7000,
         headers: {

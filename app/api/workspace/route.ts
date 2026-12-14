@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { context, mutationOrigin, limitedBody, rateLimit, errorStatus } from '@/lib/auth';
 import { sql, tenant, list, insert, patch, get, writeAccess } from '@/lib/db';
 import { tables } from '@/lib/types';
-import { action, settings } from '@/lib/domain';
+import { action, settings, applyCallEvent } from '@/lib/domain';
 import { readiness, mode } from '@/lib/config';
 import { csvExport } from '@/lib/validation';
 import { ingestWebsite } from '@/lib/ingestion';
-import { publishAssistant, availableSlots } from '@/lib/providers';
+import { publishAssistant, availableSlots, lookupCalendarEvent, vapi } from '@/lib/providers';
 import { agentConfigSchema } from '@/lib/agent';
 export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
@@ -58,6 +58,81 @@ export async function POST(req: NextRequest) {
     await rateLimit(`write:${ctx.orgId}:${ctx.userId}`);
     const input = JSON.parse(await limitedBody(req));
     writeAccess(ctx);
+    if (input.action === 'reconcileJob') {
+      if (mode() === 'demo')
+        throw new Error('Provider reconciliation is available only in configured test/live mode');
+      const job = await tenant(ctx, async (tx) => {
+        const [j] = await tx`select * from jobs where id=${input.id} and org_id=${ctx.orgId}`;
+        if (!j || j.state !== 'ambiguous') throw new Error('Only ambiguous jobs can be reconciled');
+        return j;
+      });
+      if (job.kind === 'book') {
+        const meeting = await tenant(ctx, (tx) => get(tx, 'meetings', job.payload.meetingId));
+        const event = await lookupCalendarEvent(meeting.id);
+        if (!event)
+          throw new Error(
+            'No calendar event found yet. Review provider logs; no write was retried.',
+          );
+        return NextResponse.json(
+          await tenant(ctx, async (tx) => {
+            await patch(tx, 'meetings', meeting.id, {
+              status: 'Confirmed',
+              providerId: event.id,
+              confirmedAt: new Date().toISOString(),
+              error: null,
+            });
+            await tx`update jobs set state='succeeded',provider_id=${event.id},error='Read-only calendar reconciliation succeeded' where id=${job.id} and org_id=${ctx.orgId}`;
+            return { status: 'confirmed' };
+          }),
+        );
+      }
+      if (job.kind === 'call') {
+        const call = await tenant(ctx, async (tx) =>
+          (await list(tx, 'calls')).find((c) => c.data.jobId === job.id),
+        );
+        if (!call) throw new Error('No prepared call found; review job and provider logs');
+        let providerId = call.data.providerId || job.provider_id;
+        if (!providerId) {
+          const candidates = await vapi().calls.list(
+            { limit: 100, phoneNumberId: process.env.VAPI_PHONE_NUMBER_ID },
+            { maxRetries: 0, timeoutInSeconds: 10 },
+          );
+          providerId = candidates.find((c) => c.name === `wt-${call.id}`)?.id;
+        }
+        if (!providerId)
+          throw new Error(
+            'No matching call in the 100 most recent provider records. Review Vapi logs before any new action.',
+          );
+        const remote = await vapi().calls.get(
+          { id: providerId },
+          { maxRetries: 0, timeoutInSeconds: 10 },
+        );
+        return NextResponse.json(
+          await tenant(ctx, async (tx) => {
+            await patch(tx, 'calls', call.id, { providerId });
+            if (remote.status !== 'ended')
+              await applyCallEvent(
+                tx,
+                call,
+                { type: 'status-update', status: remote.status },
+                `reconcile:${providerId}:${remote.status}`,
+              );
+            if (remote.status === 'ended')
+              await applyCallEvent(
+                tx,
+                call,
+                { ...remote, type: 'end-of-call-report' },
+                `reconcile:${providerId}:ended`,
+              );
+            await tx`update jobs set state='succeeded',provider_id=${providerId},error='Matched existing provider call; no new call placed' where id=${job.id} and org_id=${ctx.orgId}`;
+            return { status: 'existing provider call reconciled' };
+          }),
+        );
+      }
+      throw new Error(
+        'This messaging provider requires manual acceptance reconciliation; no paid retry is permitted',
+      );
+    }
     if (input.action === 'ingestWebsite') {
       writeAccess(ctx, true);
       const content = await ingestWebsite(input.url);

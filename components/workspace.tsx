@@ -194,7 +194,9 @@ export default function Workspace() {
   );
   const connected = calls.filter((x) => x.data.providerConnected === true).length,
     human = calls.filter((x) => x.data.humanContact === true).length,
-    qualified = calls.filter((x) => x.data.outcome === 'qualified').length;
+    qualified = calls.filter(
+      (x) => x.data.outcome === 'qualified' && x.data.humanContact === true,
+    ).length;
   const due = rows('tasks').filter(
     (x) => x.data.status === 'Open' && new Date(x.data.dueAt) <= new Date(),
   );
@@ -533,7 +535,12 @@ export default function Workspace() {
         </div>
         <nav aria-label="Main navigation">
           {views.map((v) => (
-            <button key={v.id} onClick={() => nav(v.id)} className={view === v.id ? 'active' : ''}>
+            <button
+              key={v.id}
+              aria-label={v.label}
+              onClick={() => nav(v.id)}
+              className={view === v.id ? 'active' : ''}
+            >
               <v.icon size={18} />
               {v.label}
               {v.id === 'inbox' && (
@@ -666,6 +673,7 @@ export default function Workspace() {
                 )}
             </div>
           </div>
+          {error && <div className="notice danger">Workspace data may be stale: {error}</div>}
           {s.stopOutreach && (
             <div className="notice danger">
               <Square size={16} />
@@ -731,7 +739,7 @@ export default function Workspace() {
                 />
                 <Stat
                   label="Provider-reported spend"
-                  value={fmtUsd(spend)}
+                  value={calls.some((x) => x.data.providerCostUsd != null) ? fmtUsd(spend) : '—'}
                   detail={`${fmtUsd(estimated)} call estimates · ${demo ? 'simulated' : 'billing may arrive later'}`}
                   icon={<Wallet size={18} />}
                 />
@@ -1042,6 +1050,14 @@ export default function Workspace() {
           )}
           {view === 'inbox' && (
             <>
+              <div className="inline" style={{ marginBottom: 16 }}>
+                {btn(
+                  'Approved templates',
+                  () => setModal({ type: 'templates' }),
+                  false,
+                  <FileText size={15} />,
+                )}
+              </div>
               <div className="notice">
                 <Mail size={17} />
                 <span>
@@ -1561,6 +1577,15 @@ export default function Workspace() {
                             <td className="job-reason">{j.error || when(j.run_at)}</td>
                             <td>
                               <div className="inline">
+                                {j.state === 'ambiguous' &&
+                                  ['call', 'book'].includes(j.kind) &&
+                                  btn(
+                                    'Reconcile',
+                                    () => void act({ action: 'reconcileJob', id: j.id }),
+                                    false,
+                                    undefined,
+                                    !writable,
+                                  )}
                                 {j.state === 'failed' &&
                                   btn(
                                     'Retry',
@@ -1747,6 +1772,13 @@ export default function Workspace() {
                       () => setModal({ type: 'meeting', leadId: activeLead.id }),
                       false,
                       <CalendarDays size={14} />,
+                      !writable,
+                    )}
+                    {btn(
+                      'Schedule requested callback',
+                      () => setModal({ type: 'callback', id: activeLead.id }),
+                      false,
+                      <Clock3 size={14} />,
                       !writable,
                     )}
                     {demo &&
@@ -2841,6 +2873,143 @@ export default function Workspace() {
               </button>
             </form>
           )}
+          {modal.type === 'callback' && (
+            <form
+              onSubmit={(e) =>
+                formSubmit(
+                  e,
+                  (d) =>
+                    void act({
+                      action: 'scheduleCallback',
+                      id: modal.id,
+                      campaignId: d.campaignId,
+                      dueAt: new Date(d.time + ':00+08:00').toISOString(),
+                    }),
+                )
+              }
+            >
+              <p>
+                Use only for a caller-requested callback. Contact suppression and calling windows
+                still apply. The requested time overrides unattended-retry cooldowns.
+              </p>
+              <Field label="Campaign">
+                <select name="campaignId">
+                  {rows('campaigns')
+                    .filter((c) => c.data.status !== 'Archived')
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.data.name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+              <Field label="Requested callback · Singapore time">
+                <input type="datetime-local" name="time" required />
+              </Field>
+              <button className="btn primary" disabled={busy}>
+                Queue requested callback
+              </button>
+            </form>
+          )}
+          {modal.type === 'templates' && (
+            <>
+              <p>
+                Automation sends only approved fixed text for defined outcomes, after explicit
+                channel permission and worker checks. Default behavior is draft-only.
+              </p>
+              {rows('templates').map((t) => (
+                <div className="integration-row" key={t.id}>
+                  <div>
+                    <strong>{t.data.name}</strong>
+                    <small>
+                      {t.data.channel} ·{' '}
+                      {(t.data.outcomes || []).join(', ') || 'No automatic outcomes'} ·{' '}
+                      {t.data.automationEnabled ? 'Automation enabled' : 'Draft only'}
+                    </small>
+                  </div>
+                  {btn(
+                    'Edit',
+                    () => setModal({ type: 'templateForm', id: t.id }),
+                    false,
+                    undefined,
+                    !admin,
+                  )}
+                </div>
+              ))}
+              {btn(
+                'New approved template',
+                () => setModal({ type: 'templateForm' }),
+                true,
+                <Plus size={15} />,
+                !admin,
+              )}
+            </>
+          )}
+          {modal.type === 'templateForm' &&
+            (() => {
+              const t = rows('templates').find((t) => t.id === modal.id)?.data || {};
+              return (
+                <form
+                  onSubmit={(e) =>
+                    formSubmit(
+                      e,
+                      (d) =>
+                        void act({
+                          action: 'saveTemplate',
+                          id: modal.id,
+                          data: {
+                            name: d.name,
+                            channel: d.channel,
+                            body: d.body,
+                            approved: d.approved === 'on',
+                            automationEnabled: d.automationEnabled === 'on',
+                            outcomes: ['qualified', 'callback'].filter((x) => d[x] === 'on'),
+                          },
+                        }),
+                    )
+                  }
+                >
+                  <Field label="Template name">
+                    <input name="name" defaultValue={t.name} required />
+                  </Field>
+                  <Field label="Channel">
+                    <select name="channel" defaultValue={t.channel || 'email'}>
+                      <option value="email">email</option>
+                      <option value="sms">sms</option>
+                    </select>
+                  </Field>
+                  <Field label="Approved fixed message text">
+                    <textarea name="body" rows={6} defaultValue={t.body} required />
+                  </Field>
+                  <label className="check-label">
+                    <input name="approved" type="checkbox" defaultChecked={t.approved} />I have
+                    reviewed and approved this text
+                  </label>
+                  <label className="check-label">
+                    <input
+                      name="automationEnabled"
+                      type="checkbox"
+                      defaultChecked={t.automationEnabled}
+                    />
+                    Enable automatic sends for permitted contacts
+                  </label>
+                  <p>Allowed outcomes:</p>
+                  {['qualified', 'callback'].map((o) => (
+                    <label className="check-label" key={o}>
+                      <input
+                        name={o}
+                        type="checkbox"
+                        defaultChecked={(t.outcomes || []).includes(o)}
+                      />
+                      {o}
+                    </label>
+                  ))}
+                  <button className="btn primary" disabled={busy}>
+                    Save template controls
+                  </button>
+                </form>
+              );
+            })()}
           {modal.type === 'activate' && (
             <form
               onSubmit={(e) =>

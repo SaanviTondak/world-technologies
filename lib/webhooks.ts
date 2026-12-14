@@ -48,7 +48,8 @@ export async function webhook(provider: string, payload: Data, receiptKey?: stri
       if (provider === 'vapi') {
         const m = payload.message;
         if (!m?.call?.id || typeof m.type !== 'string') throw new Error('Invalid Vapi event');
-        if (m.call.phoneNumberId !== required('VAPI_PHONE_NUMBER_ID'))
+        const phoneNumberId = m.call.phoneNumberId || m.phoneNumber?.id;
+        if (phoneNumberId && phoneNumberId !== required('VAPI_PHONE_NUMBER_ID'))
           throw new Error('Phone number is not assigned to this workspace');
         let call = (await list(tx, 'calls')).find((x) => x.data.providerId === m.call.id);
         if (!call && typeof m.call.name === 'string' && /^wt-[0-9a-f-]{36}$/.test(m.call.name)) {
@@ -57,8 +58,10 @@ export async function webhook(provider: string, payload: Data, receiptKey?: stri
             call = await patch(tx, 'calls', candidate.id, { providerId: m.call.id });
           }
         }
+        if (!call && !phoneNumberId)
+          throw new Error('Unbound call lacks workspace number identity');
         if (!call && m.call.type === 'inboundPhoneCall') {
-          const phone = m.call.customer?.number;
+          const phone = m.call.customer?.number || m.customer?.number;
           const contacts = (await list(tx, 'contacts')).filter((x) => x.data.phone === phone);
           let lead = contacts.length === 1 ? contacts[0] : undefined;
           if (!lead)

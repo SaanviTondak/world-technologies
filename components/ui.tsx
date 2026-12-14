@@ -1,5 +1,13 @@
 'use client';
-import { useEffect, useRef, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useId,
+  isValidElement,
+  cloneElement,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { X, Inbox } from 'lucide-react';
 export function Chip({ children, tone }: { children: ReactNode; tone?: string }) {
   const text = String(children).toLowerCase();
@@ -77,12 +85,15 @@ export function Field({
   children: ReactNode;
   hint?: string;
 }) {
+  const id = useId();
   return (
-    <label className="field">
-      <span>{label}</span>
-      {children}
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {isValidElement(children)
+        ? cloneElement(children as ReactElement<{ id: string }>, { id })
+        : children}
       {hint && <small>{hint}</small>}
-    </label>
+    </div>
   );
 }
 export function Stat({

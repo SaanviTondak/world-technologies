@@ -443,3 +443,110 @@ test('webhook receipt is atomic with effects and tenant is server-bound', async 
     await sql`update organisations set mode='demo' where id=${b.orgId}`;
   }
 });
+
+test('paused campaign jobs defer without preparing or placing a call', async () => {
+  let id = '';
+  let contact = '';
+  await tenant(a, async (tx) => {
+    const c = await insert(tx, 'campaigns', {
+      name: 'Paused worker fixture',
+      status: 'Paused',
+      type: 'enquiry',
+      agentVersionId: agentId,
+      budgetUsd: 10,
+      concurrency: 1,
+      retryLimit: 1,
+    });
+    const l = await insert(tx, 'contacts', {
+      name: 'Paused caller',
+      company: 'Example',
+      phone: '+12025550174',
+      voicePermission: true,
+      basis: 'Fixture',
+      demo: true,
+    });
+    contact = l.id;
+    id = (
+      await enqueue(
+        tx,
+        'call',
+        l.id,
+        { campaignId: c.id, agentVersionId: agentId },
+        'paused-worker-fixture',
+      )
+    ).id;
+  });
+  await tick();
+  await tenant(a, async (tx) => {
+    assert.equal((await list(tx, 'calls', contact)).length, 0);
+    const [job] = await tx`select * from jobs where id=${id} and org_id=${a.orgId}`;
+    assert.equal(job.state, 'queued');
+    assert.match(job.error, /paused/);
+    await tx`update jobs set state='cancelled' where id=${id} and org_id=${a.orgId}`;
+  });
+});
+
+test('worker enforces concurrency and approximate spend in database logic', async () => {
+  let active = '';
+  let contact = '';
+  let jobId = '';
+  await tenant(a, async (tx) => {
+    await tx`update calls set data=data||'{"status":"ended"}'::jsonb where org_id=${a.orgId}`;
+    const l = await insert(tx, 'contacts', {
+      name: 'Concurrency caller',
+      company: 'Example',
+      phone: '+12025550175',
+      voicePermission: true,
+      basis: 'Fixture',
+      demo: true,
+    });
+    contact = l.id;
+    active = (await insert(tx, 'calls', { status: 'in-progress', simulated: true, campaignId })).id;
+    jobId = (
+      await enqueue(tx, 'call', l.id, { campaignId, agentVersionId: agentId }, 'capacity-fixture')
+    ).id;
+  });
+  await tick();
+  await tenant(a, async (tx) => {
+    assert.equal((await list(tx, 'calls', contact)).length, 0);
+    const [j] = await tx`select * from jobs where id=${jobId} and org_id=${a.orgId}`;
+    assert.equal(j.state, 'queued');
+    assert.match(j.error, /concurrency/);
+    await tx`update calls set data=data||'{"status":"ended"}'::jsonb where id=${active} and org_id=${a.orgId}`;
+    await tx`update jobs set run_at=now() where id=${jobId} and org_id=${a.orgId}`;
+    const s = (await list(tx, 'settings'))[0];
+    await tx`update settings set data=data||'{"budgetUsd":0.01}'::jsonb where id=${s.id} and org_id=${a.orgId}`;
+  });
+  await tick();
+  await tenant(a, async (tx) => {
+    assert.equal((await list(tx, 'calls', contact)).length, 0);
+    const [j] = await tx`select * from jobs where id=${jobId} and org_id=${a.orgId}`;
+    assert.equal(j.state, 'failed');
+    assert.match(j.error, /spend cap/);
+    await tx`update settings set data=data||'{"budgetUsd":100}'::jsonb where org_id=${a.orgId}`;
+  });
+});
+
+test('a started timestamp without connection evidence is unknown, not provider success', async () => {
+  await tenant(a, async (tx) => {
+    const call = await insert(
+      tx,
+      'calls',
+      { status: 'queued', providerConnected: null, simulated: true },
+      leadId,
+    );
+    await applyCallEvent(
+      tx,
+      call,
+      {
+        type: 'end-of-call-report',
+        startedAt: '2026-12-14T01:00:00Z',
+        endedAt: '2026-12-14T01:00:01Z',
+      },
+      'unknown-connection-fixture',
+    );
+    const saved = await get(tx, 'calls', call.id);
+    assert.equal(saved.data.providerConnected, null);
+    assert.equal(saved.data.humanContact, undefined);
+  });
+});

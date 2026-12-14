@@ -11,3 +11,13 @@ test-results/
 *.log
 .DS_Store
 *.tsbuildinfo
+.vercel/
+.supabase/
+recordings/
+transcripts/
+exports/
+credentials*.json
+*.pem
+*.key
+*.wav
+*.mp3
