@@ -44,3 +44,9 @@ The feature branch and `git log` are the source of truth for checkpoint commit I
 - Source admission preserves channel-specific permissions, suppression, contact collision review, operator basis and existing calling activation gates. Search costs are estimated/reserved in USD; uncertain acceptance is never blindly retried. Candidate evidence retention and tenant/role boundaries are covered.
 - Migration 006 applied. All 68 unit/database/provider tests, TypeScript and lint pass. New discovery controls and browser demonstration are implemented locally; browser verification and final production build are the next milestone.
 - No real search account request, prospect crawl, outreach, purchase or public deployment occurred. Optional dependency: BRAVE_SEARCH_API_KEY for query-based discovery. Canonical seed-site crawling needs no search subscription. PROSPECT_DISCOVERY.md records configuration and limitations.
+
+## Discovery controls and end-to-end verification — 2026-12-15
+
+- Agent desk includes industry/search/seed/directory rules, cadence and caps, review-first/automatic admission, source evidence, run estimates/issues, manual exclusion/admission, provider-acceptance review and separate discovery pause controls. Added fictional discovery demonstration through the actual parser and downstream calling workflow.
+- All 70 unit/database/provider tests and five production-browser tests pass; desktop/mobile screenshots inspected. TypeScript, lint, formatting and production build pass. Local app/worker use demo mode. Real search key/account, reviewed source URLs/queries and operator basis are account/configuration dependencies; voice activation remains separate.
+- No real prospect crawl/search, outreach, service purchase or public deployment occurred. Resume from PROSPECT_DISCOVERY.md for setup and known crawler limits. Git log/upstream record checkpoint identities; no secrets or prospect data are committed.

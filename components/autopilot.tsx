@@ -1,4 +1,5 @@
 'use client';
+import Discovery from './discovery';
 import { useState } from 'react';
 import { Bot, Play, Pause, Upload, Settings2, ArrowRight, ShieldCheck } from 'lucide-react';
 import { type Data, type Entity } from '@/lib/types';
@@ -134,6 +135,7 @@ export default function Autopilot({
           icon={<Settings2 size={18} />}
         />
       </div>
+      <Discovery data={data} act={act} openLead={openLead} />
       <section className="panel">
         <div className="panel-heading">
           <div>
@@ -172,7 +174,8 @@ export default function Autopilot({
             First-party enquiries can create records automatically through the secured intake
             integration: <strong>connect your website backend once</strong> from your server.
             Configure a source-scoped token and permission evidence. CSV is a batch input, rather
-            than a list of records to create manually. Lead discovery/scraping is not enabled.
+            than a list of records to create manually. Discovery above can supply new prospects
+            automatically.
           </p>
         </div>
       </section>

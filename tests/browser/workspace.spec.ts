@@ -202,3 +202,70 @@ test('agent desk owns intake, queues, call and follow-up; only engineering needs
   });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('discovery demo finds a business and hands it to outreach without manual lead or campaign creation', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  const panel = page.getByRole('region', { name: 'Prospect discovery' });
+  await expect(
+    panel.getByRole('heading', { name: 'Find new prospects automatically' }),
+  ).toBeVisible();
+  await panel.getByRole('button', { name: 'Discovery rules', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('Prospect discovery rules');
+  await expect(page.getByLabel('Target industry keywords')).toBeVisible();
+  await page.getByRole('button', { name: 'Close dialog' }).click();
+  const response = page.waitForResponse(
+    (r) =>
+      r.url().endsWith('/api/workspace') &&
+      r.request().method() === 'POST' &&
+      r.request().postDataJSON()?.action === 'demoDiscovery',
+  );
+  await panel.getByRole('button', { name: 'Try discovery demo', exact: true }).click();
+  const result = await (await response).json();
+  expect(result.error).toBeUndefined();
+  expect(result.tag).toBeTruthy();
+  let snapshot: any, lead: any;
+  await expect
+    .poll(
+      async () => {
+        snapshot = await (await page.request.get('/api/workspace')).json();
+        lead = snapshot.contacts.find((c: any) => c.data.discoveryHost?.includes(result.tag));
+        return (
+          !!lead &&
+          snapshot.messages.some(
+            (m: any) => m.contact_id === lead.id && m.data.status === 'simulated-delivered',
+          )
+        );
+      },
+      { timeout: 30000 },
+    )
+    .toBe(true);
+  expect(snapshot.tasks.filter((t: any) => t.contact_id === lead.id)).toHaveLength(0);
+  const row = panel.getByRole('row').filter({ hasText: lead.data.company });
+  await expect(row).toContainText('Admitted', { timeout: 10000 });
+  await row.locator('summary').click();
+  await expect(row).toContainText('Singapore food manufacturing');
+  await page.screenshot({ path: '.data/discovery-desktop.png', fullPage: true });
+  await panel.getByRole('button', { name: 'Pause discovery', exact: true }).click();
+  await expect(panel.getByText('Discovery paused', { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: 'Discovery rules', exact: true }).click();
+  await page.getByLabel('Maximum pages per run', { exact: true }).fill('4');
+  await page.getByRole('button', { name: 'Save discovery rules', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const saved = await (await page.request.get('/api/workspace')).json();
+  expect(saved.settings[0].data.discovery.maxPages).toBe(4);
+  expect(saved.settings[0].data.discovery.enabled).toBe(false);
+  await page.reload();
+  await expect(panel.getByText('Discovery paused', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: '.data/discovery-mobile.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(errors).toEqual([]);
+});

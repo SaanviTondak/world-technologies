@@ -90,7 +90,7 @@ Active contact records and minimal destination-based suppression records are ret
 - Real authenticated provider requests are implemented, but account provisioning, real speech quality, delivery, Singapore inventory, hosted Supabase and real calendar writes have **not** been validated with credentials.
 - Calendar bookings are internal Google Calendar events without customer invitations. Customer invitation email is a separate reviewed follow-up. Free/busy checks and deterministic event IDs prevent this worker's duplicates; Google provides no atomic free/busy-and-insert across external writers. A dedicated sales calendar is recommended.
 - Human handoff creates callback tasks; live call transfer and an active-call hangup control are not implemented. Pausing never secretly hangs up a call.
-- No existing business-mailbox sync, attachments, contact scraping or purchased data. Plain-text emails are rendered as text; inbound HTML-only emails show an honest unavailable-body notice. Shared/unknown inbound SMS identities are held for manual review in Twilio rather than attached to an arbitrary person.
+- No existing business-mailbox sync, attachments or purchased contact data. Public-web prospect discovery is available under an explicit standing policy; see PROSPECT_DISCOVERY.md. Plain-text emails are rendered as text; inbound HTML-only emails show an honest unavailable-body notice. Shared/unknown inbound SMS identities are held for manual review in Twilio rather than attached to an arbitrary person.
 - The small-team snapshot API currently returns up to 5,000 records per entity and 100 recent jobs; leads paginate within that snapshot. Larger datasets need server-side search/pagination/aggregates before exceeding that limit.
 - Latency is explicitly unavailable. No fabricated opens, reads, recordings, delivery, booking success, guarantees or certification claims.
 
@@ -99,3 +99,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md), [INTEGRATIONS.md](INTEGRATIONS.md), [TES
 ## Agent desk: delegate the routine workflow
 
 The default screen now supports a standing sales objective. It admits reviewed source batches or authenticated website enquiries, creates cold/enquiry queues and records automatically, and manages routine calls, requested follow-ups and callbacks. Humans receive engineering/unclear-request handoffs and operational exceptions. Use **Run agent demonstration** to see the workflow complete without manually creating leads or campaigns. See [AGENTIC_WORKFLOW.md](AGENTIC_WORKFLOW.md) for setup, source intake and the exact autonomy boundaries. This supersedes the earlier manual walkthrough as the primary operating model; the manual views remain available for inspection and override.
+
+## Automatic prospect discovery — 15 December 2026
+
+The owner has authorised public-web scraping, replacing the original CSV-only sourcing restriction. **Agent desk → Discovery rules** now supports recurring Brave searches and bounded public business-website/directory crawling, source evidence, deduplication, review-first or automatic phone-basis admission, and handoff into the cold calling agent. Seed crawling needs no search key; web search needs `BRAVE_SEARCH_API_KEY`. Demo uses fictional included pages and never fetches real prospects. See [PROSPECT_DISCOVERY.md](PROSPECT_DISCOVERY.md) for configuration, costs, controls and limits.

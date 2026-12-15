@@ -574,3 +574,70 @@ test('robots 404 is cached and a live-mode HTML read persists evidence without a
       nock.enableNetConnect();
     }
   }));
+
+test('the per-run admission cap leaves additional matching businesses for review', async () =>
+  fixture(async (ctx) => {
+    await tenant(ctx, (tx) =>
+      discoveryAction(ctx, tx, {
+        action: 'saveDiscovery',
+        data: config({
+          seeds: [
+            'https://factory-first-21.example.test/',
+            'https://factory-second-22.example.test/',
+          ],
+          maxLeads: 1,
+        }),
+      }),
+    );
+    await drain();
+    await tenant(ctx, async (tx) => {
+      assert.equal((await list(tx, 'contacts')).length, 1);
+      const prospects = await list(tx, 'prospects');
+      assert.equal(prospects.length, 2);
+      assert.equal(prospects.filter((p) => p.data.status === 'Admitted').length, 1);
+      assert.equal(prospects.filter((p) => p.data.status === 'Needs review').length, 1);
+    });
+  }));
+test('search budget is checked before dispatch and cannot masquerade as a successful search', async () =>
+  fixture(async (ctx) => {
+    let job: Data;
+    await tenant(ctx, async (tx) => {
+      await discoveryAction(ctx, tx, {
+        action: 'saveDiscovery',
+        data: config({ autoAdmit: false, searchBudgetUsd: 0.005, searchEstimateUsd: 0.01 }),
+      });
+      const cfg = (await discoveryPolicy(tx))!;
+      const run = await insert(tx, 'discovery_runs', { status: 'Running', searchReservedUsd: 0 });
+      job = await enqueue(
+        tx,
+        'discover-search',
+        undefined,
+        {
+          discovery: true,
+          version: cfg.version,
+          runId: run.id,
+          query: 'Singapore food manufacturing',
+          offset: 0,
+        },
+        'budget-test',
+      );
+    });
+    process.env.APP_MODE = 'test';
+    process.env.BRAVE_SEARCH_API_KEY = 'fixture-only';
+    await sql`update organisations set mode='test' where id=${ctx.orgId}`;
+    nock.activate();
+    nock.disableNetConnect();
+    nock.enableNetConnect('127.0.0.1');
+    try {
+      await processDiscovery(ctx, job!);
+      const [j] = await sql`select * from jobs where id=${job!.id}`;
+      assert.equal(j.state, 'failed');
+      assert.match(j.error, /budget/);
+      assert.equal((await sql`select * from usage where org_id=${ctx.orgId}`).length, 0);
+    } finally {
+      nock.cleanAll();
+      nock.restore();
+      nock.enableNetConnect();
+      delete process.env.BRAVE_SEARCH_API_KEY;
+    }
+  }));

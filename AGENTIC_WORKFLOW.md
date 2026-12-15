@@ -52,8 +52,10 @@ Example payload (example contact only; replace timestamps with the actual reques
 }
 ```
 
-Send the token from your website's backend or an approved integration service, never from public browser JavaScript. Retry the same event ID after uncertain acceptance. The source server is responsible for truthful permission evidence. Extra top-level tenant/source selectors are rejected. Unknown person duplicates are held rather than merged automatically. The World Technologies website has not been modified or connected; connecting its actual form backend is an account/integration task. There is no scraping, contact purchase or invented prospect discovery.
+Send the token from your website's backend or an approved integration service, never from public browser JavaScript. Retry the same event ID after uncertain acceptance. The source server is responsible for truthful permission evidence. Extra top-level tenant/source selectors are rejected. Unknown person duplicates are held rather than merged automatically. The World Technologies website has not been modified or connected; connecting its actual form backend is an account/integration task. Public-web prospect discovery and scraping were subsequently authorised and implemented; see [PROSPECT_DISCOVERY.md](PROSPECT_DISCOVERY.md). No purchased dataset or invented prospect data is used in real modes.
 
 ## Human boundaries
 
 Handoffs: engineer/quotation/safety/compliance requests, unclear outcomes or replies, exceeded automation limits. Operational blockers (unreviewed contact basis, missing provider/template, budget) remain visible on the agent desk for the owner to resolve once. The app never creates blanket consent or promises an external booking because the model requested one.
+
+Public-web discovery can now supply the cold-outreach agent automatically. Configure discovery once rather than creating individual leads or campaigns. Review-first is the default; automatic admission requires a standing reviewed phone contact basis.

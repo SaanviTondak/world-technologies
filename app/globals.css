@@ -2027,3 +2027,45 @@ th {
     font-size: 23px;
   }
 }
+
+.discovery-panel {
+  border-top: 3px solid var(--accent, #178c91);
+}
+.discovery-panel .panel-heading {
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+.discovery-panel .panel-heading .inline {
+  flex-wrap: wrap;
+}
+.discovery-panel details {
+  max-width: 26rem;
+}
+.discovery-panel details p {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.discovery-panel td {
+  vertical-align: top;
+}
+.discovery-panel a {
+  color: #087d85;
+}
+.discovery-panel .notice {
+  margin: 0.5rem 1rem;
+}
+.discovery-panel .padded .notice {
+  margin: 0 0 1rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

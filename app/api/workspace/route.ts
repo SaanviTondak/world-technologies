@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
         );
       }
       const data: Record<string, unknown> = {};
-      for (const table of tables) data[table] = await list(tx, table);
+      for (const table of tables) if (table !== 'crawl_hosts') data[table] = await list(tx, table);
       data.jobs =
         await tx`select id,contact_id,kind,payload,state,run_at,attempts,error,provider_id,created_at from jobs where org_id=${ctx.orgId} order by created_at desc limit 100`;
       data.memberships =
