@@ -13,6 +13,11 @@ export function required(name: string) {
 export function readiness() {
   return [
     {
+      name: 'Brave web search · prospect discovery',
+      capability: 'discovery',
+      keys: ['BRAVE_SEARCH_API_KEY'],
+    },
+    {
       name: 'Vapi voice · ElevenLabs TTS',
       capability: 'voice',
       keys: [

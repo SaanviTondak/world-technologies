@@ -1,3 +1,4 @@
+import { processDiscovery } from '../lib/discovery';
 import { executeTool } from '../lib/tools';
 import { supervise, autopilotGuard, caseFor, policy } from '../lib/autopilot';
 import { sql, tenant, get, list, insert, patch, lockOrg } from '../lib/db';
@@ -14,6 +15,7 @@ import { placeCall, sendEmail, sendSms, bookCalendar, reconcileCall, vapi } from
 import { nextWindow, inWindow } from '../lib/scheduling';
 export async function tick() {
   await sql`update jobs set state='ambiguous',error='Worker lease expired. Reconcile provider acceptance before any retry.',updated_at=now() where state='leased' and lease_until<now()`;
+  await sql`update discovery_runs r set data=r.data||'{"status":"Reconciliation required"}'::jsonb where r.data->>'status'='Running' and exists(select 1 from jobs j where j.org_id=r.org_id and j.payload->>'runId'=r.id::text and j.kind like 'discover-%' and j.state='ambiguous')`;
   const job = await sql.begin(async (tx) => {
     const [j] =
       await tx`select * from jobs where state='queued' and run_at<=now() order by run_at for update skip locked limit 1`;
@@ -27,6 +29,10 @@ export async function tick() {
     userId: '10000000-0000-4000-8000-000000000003',
     role: 'admin',
   };
+  if (job.kind.startsWith('discover-')) {
+    await processDiscovery(ctx, job);
+    return true;
+  }
   let dispatched = false;
   let preparedCall: Entity | undefined;
   let deferred = false;

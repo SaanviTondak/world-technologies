@@ -37,3 +37,10 @@ The feature branch and `git log` are the source of truth for checkpoint commit I
 - Added a one-click demo showing automatic queue creation, calling, captured follow-up permission and simulated delivery with no staff task for the routine contact; only the engineering contact receives a handoff. Email-only enquiries can receive a permitted written response without assuming phone permission.
 - Documentation explains the secured first-party intake connector, permission evidence, bounded reply rules and remaining source/provider setup. No external website connector or prospect scraper was deployed.
 - Checks: 50 unit/database/provider tests, four browser tests (including the new agent journey), TypeScript, lint and production build pass. No real calls/messages/bookings or public deployment were performed.
+
+## Automatic prospect discovery backend — 2026-12-15
+
+- Owner explicitly authorised scraper-based prospect discovery, superseding the original CSV-only restriction. Implemented optional Brave search and DNS-pinned public HTML crawling, persistent run/page/search jobs, robots handling/cooldowns, source evidence, candidate deduplication and review-first/automatic admission to the cold-outreach agent.
+- Source admission preserves channel-specific permissions, suppression, contact collision review, operator basis and existing calling activation gates. Search costs are estimated/reserved in USD; uncertain acceptance is never blindly retried. Candidate evidence retention and tenant/role boundaries are covered.
+- Migration 006 applied. All 68 unit/database/provider tests, TypeScript and lint pass. New discovery controls and browser demonstration are implemented locally; browser verification and final production build are the next milestone.
+- No real search account request, prospect crawl, outreach, purchase or public deployment occurred. Optional dependency: BRAVE_SEARCH_API_KEY for query-based discovery. Canonical seed-site crawling needs no search subscription. PROSPECT_DISCOVERY.md records configuration and limitations.

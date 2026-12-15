@@ -9,9 +9,13 @@ export async function retentionPlan(ctx: Context) {
     const s = (await list(tx, 'settings'))[0]?.data;
     const before = Date.now() - (s?.retentionDays || 90) * 86400000;
     const records = [];
-    for (const table of ['calls', 'messages', 'audit_entries'] as Table[])
+    for (const table of ['calls', 'messages', 'audit_entries', 'prospects'] as Table[])
       for (const r of await list(tx, table))
-        if (new Date(r.created_at).getTime() < before && !r.data.retentionRedacted)
+        if (
+          new Date(r.created_at).getTime() < before &&
+          !r.data.retentionRedacted &&
+          !(table === 'prospects' && r.contact_id)
+        )
           records.push({
             table,
             id: r.id,
@@ -51,6 +55,23 @@ export async function redactExpired(ctx: Context, providers = false) {
           throw new Error(
             'Resend email-copy deletion is a manual provider action; no deletion success claimed. Local content retained.',
           );
+      }
+      if (r.table === 'prospects') {
+        await tenant(ctx, async (tx) => {
+          const [p] =
+            await tx`select * from prospects where id=${r.id} and org_id=${ctx.orgId} for update`;
+          if (!p || p.contact_id) return;
+          if (['Rejected', 'Suppressed'].includes(p.data.status))
+            await tx`update prospects set data=${sql.json({ host: p.data.host, status: p.data.status, reason: 'Minimal domain exclusion retained after evidence expiry', simulated: p.data.simulated, retentionRedacted: true })} where id=${r.id} and org_id=${ctx.orgId}`;
+          else await tx`delete from prospects where id=${r.id} and org_id=${ctx.orgId}`;
+          await tx`update audit_entries set data=(data-'before'-'after')||'{"retentionRedacted":true}'::jsonb where org_id=${ctx.orgId} and data->>'recordId'=${r.id}`;
+          await insert(tx, 'audit_entries', {
+            action: 'discovery.evidence-expired',
+            recordId: r.id,
+          });
+        });
+        result.push({ id: r.id, status: 'redacted', remote });
+        continue;
       }
       await sql.begin(async (tx) => {
         await tx`update ${sql(r.table)} set data=jsonb_build_object('retentionRedacted',true,'redactedAt',now(),'remoteDeletion',${remote}::text) where org_id=${ctx.orgId} and id=${r.id}`;

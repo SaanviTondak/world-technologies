@@ -6,7 +6,8 @@ export async function safeFetch(
   url: string,
   maxBytes = 500000,
   contentTypes = ['text/html', 'text/plain'],
-): Promise<{ body: Buffer; type: string }> {
+  options: { userAgent?: string; allow404?: boolean } = {},
+): Promise<{ body: Buffer; type: string; status: number }> {
   const u = new URL(url);
   if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443'))
     throw new Error('Only public HTTPS URLs on port 443 are supported');
@@ -22,11 +23,16 @@ export async function safeFetch(
         lookup: (_hostname, _options, callback) => callback(null, address.address, address.family),
         timeout: 7000,
         headers: {
-          'User-Agent': 'WorldTechnologiesKnowledgeReview/1.0',
+          'User-Agent': options.userAgent || 'WorldTechnologiesKnowledgeReview/1.0',
           Accept: contentTypes.join(', '),
         },
       },
       (res) => {
+        if (res.statusCode === 404 && options.allow404) {
+          res.resume();
+          resolve({ body: Buffer.alloc(0), type: 'text/plain', status: 404 });
+          return;
+        }
         if (res.statusCode !== 200) {
           res.resume();
           reject(new Error('URL returned an error or redirect. Redirects are not followed.'));
@@ -48,12 +54,17 @@ export async function safeFetch(
           }
           chunks.push(chunk);
         });
-        res.on('end', () => resolve({ body: Buffer.concat(chunks), type }));
+        res.on('end', () => resolve({ body: Buffer.concat(chunks), type, status: 200 }));
         res.on('error', reject);
       },
     );
     request.on('timeout', () => request.destroy(new Error('URL fetch timed out')));
     request.on('error', reject);
+    const deadline = setTimeout(
+      () => request.destroy(new Error('URL fetch deadline exceeded')),
+      10000,
+    );
+    request.on('close', () => clearTimeout(deadline));
   });
 }
 export async function ingestWebsite(url: string) {

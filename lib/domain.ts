@@ -1,3 +1,4 @@
+import { discoveryAction } from './discovery';
 import { agentEvent, policy, autopilotAction } from './autopilot';
 import { randomUUID, createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -396,6 +397,17 @@ export async function action(ctx: Context, tx: Tx, input: Data): Promise<any> {
   await lockOrg(tx);
   if (['saveAutopilot', 'agentOwnership', 'admitBatch', 'demoAutopilot'].includes(input.action))
     return autopilotAction(ctx, tx, input);
+  if (
+    [
+      'saveDiscovery',
+      'runDiscovery',
+      'demoDiscovery',
+      'admitProspect',
+      'rejectProspect',
+      'resolveDiscoveryJob',
+    ].includes(input.action)
+  )
+    return discoveryAction(ctx, tx, input);
   switch (input.action) {
     case 'createLead':
       return createLead(tx, input.data);
