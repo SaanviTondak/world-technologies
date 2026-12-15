@@ -703,7 +703,13 @@ export async function action(ctx: Context, tx: Tx, input: Data): Promise<any> {
       if (d.endHour <= d.startHour) throw new Error('Calling window is invalid');
       if (d.smsTwoWay && mode() !== 'demo' && process.env.TWILIO_SMS_TWO_WAY !== 'true')
         throw new Error('Two-way sender must be provisioned and TWILIO_SMS_TWO_WAY=true');
-      return patch(tx, 'settings', (await settings(tx)).id, d);
+      const updated = await patch(tx, 'settings', (await settings(tx)).id, d);
+      const cfg = await policy(tx);
+      if (cfg?.enabled && !d.stopOutreach)
+        for (const l of await list(tx, 'contacts'))
+          if (cfg.sources.includes(l.data.source))
+            await agentEvent(tx, l.id, `controls:${randomUUID()}`);
+      return updated;
     }
     case 'activate': {
       writeAccess(ctx, true);

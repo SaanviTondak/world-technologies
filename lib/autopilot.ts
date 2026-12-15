@@ -118,20 +118,17 @@ export async function supervise(tx: Tx, contactId: string, payload: Data) {
   const key = String(payload.eventKey);
   if ((await list(tx, 'agent_decisions', contactId)).some((d) => d.data.eventKey === key)) return;
   const c = await caseFor(tx, lead);
-  if (c.data.owner === 'human') return;
   if (await isSuppressed(tx, lead)) {
     await decide(tx, lead, key, 'Suppressed', 'Contact has opted out', 'No further outreach');
     return;
   }
+  if (c.data.owner === 'human') return;
   const s = (await settings(tx)).data;
   if (s.stopOutreach) {
     await decide(tx, lead, key, 'Blocked', 'Global stop is enabled', 'Wait for operator to resume');
     return;
   }
-  if (
-    mode() !== 'demo' &&
-    (!s.activated || !readiness().find((x) => x.capability === 'voice')?.ready)
-  ) {
+  if (mode() !== 'demo' && !s.activated) {
     await decide(
       tx,
       lead,
@@ -144,6 +141,82 @@ export async function supervise(tx: Tx, contactId: string, payload: Data) {
   }
   if (['Closed', 'Won', 'Suppressed'].includes(lead.data.stage)) {
     await decide(tx, lead, key, 'Completed', 'Lead is closed', 'No further outreach');
+    return;
+  }
+  if (
+    !payload.kind &&
+    !payload.requestedCallback &&
+    !lead.data.voicePermission &&
+    cfg.enquirySources.includes(lead.data.source) &&
+    (lead.data.emailPermission || lead.data.smsPermission)
+  ) {
+    const channel = lead.data.emailPermission ? 'email' : 'sms';
+    const prior = (await list(tx, 'messages', lead.id)).find((m) => m.data.agentInitialResponse);
+    if (prior) {
+      await decide(
+        tx,
+        lead,
+        key,
+        'Waiting',
+        'An enquiry response already exists',
+        'Monitor existing response',
+      );
+      return;
+    }
+    if (
+      /quote|price|safety|diagnos|compliance|guarantee|emergency/i.test(
+        String(lead.data.painPoints || ''),
+      )
+    ) {
+      await handoff(tx, lead, key, 'Enquiry needs engineering or commercial expertise');
+      return;
+    }
+    const template = (await list(tx, 'templates')).find(
+      (t) => cfg.templateIds.includes(t.id) && t.data.approved && t.data.channel === channel,
+    );
+    if (!template) {
+      await decide(
+        tx,
+        lead,
+        key,
+        'Blocked',
+        'No approved response for the requested enquiry channel',
+        'Approve a reusable response',
+      );
+      return;
+    }
+    const message = await insert(
+      tx,
+      'messages',
+      {
+        channel,
+        direction: 'outbound',
+        status: 'scheduled',
+        subject: 'Your World Technologies enquiry',
+        body: template.data.body,
+        templateId: template.id,
+        autopilot: true,
+        agentInitialResponse: true,
+        simulated: mode() === 'demo',
+      },
+      lead.id,
+    );
+    await enqueue(
+      tx,
+      'send',
+      lead.id,
+      { messageId: message.id, autopilot: true, policyVersion: cfg.version },
+      `send:${message.id}`,
+    );
+    await decide(
+      tx,
+      lead,
+      key,
+      'Working',
+      'Enquirer requested a written response; no phone permission was assumed',
+      'Respond using requested channel',
+      { messageId: message.id },
+    );
     return;
   }
   if (!payload.kind && !payload.requestedCallback) {
@@ -406,6 +479,17 @@ export async function supervise(tx: Tx, contactId: string, payload: Data) {
       return;
     }
   }
+  if (mode() !== 'demo' && !readiness().find((x) => x.capability === 'voice')?.ready) {
+    await decide(
+      tx,
+      lead,
+      key,
+      'Blocked',
+      'Vapi voice setup is incomplete',
+      'Complete voice setup',
+    );
+    return;
+  }
   const campaign = await managedCampaign(tx, lead, cfg);
   if (campaign.data.status !== 'Running') {
     await decide(
@@ -498,6 +582,17 @@ export async function autopilotGuard(tx: Tx, payload: Data, contactId: string) {
   const c = (await list(tx, 'agent_cases', contactId))[0];
   if (!cfg?.enabled || cfg.version !== payload.policyVersion || c?.data.owner === 'human')
     throw new Error('Agent paused, policy changed, or human took ownership');
+  if (payload.messageId) {
+    const message = await get(tx, 'messages', payload.messageId);
+    if (message.contact_id !== contactId) throw new Error('Message is outside the active contact');
+    const template = await get(tx, 'templates', message.data.templateId);
+    if (
+      !template.data.approved ||
+      !cfg.templateIds.includes(template.id) ||
+      template.data.body !== message.data.body
+    )
+      throw new Error('Approved response changed or was revoked before dispatch');
+  }
 }
 export async function autopilotAction(ctx: Context, tx: Tx, input: Data) {
   writeAccess(ctx);

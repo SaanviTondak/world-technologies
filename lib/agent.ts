@@ -74,7 +74,8 @@ export const toolDefinitions = [
   },
   {
     name: 'create_callback_task',
-    description: 'Ask a staff member to call back; ISO time must include timezone',
+    description:
+      'Request an agent callback for routine follow-up, or a human callback when staff are specifically needed; ISO time must include timezone',
     properties: {
       reason: { type: 'string' },
       dueAt: { type: 'string' },

@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import Autopilot from './autopilot';
 import { useRouter } from 'next/navigation';
 import { useState, useEffect, useMemo, type FormEvent } from 'react';
 import {
@@ -41,6 +42,7 @@ import { Chip, Empty, Modal, Field, Stat } from './ui';
 import { type Entity, type Data } from '@/lib/types';
 import { sgt } from '@/lib/scheduling';
 const views = [
+  { id: 'autopilot', label: 'Agent desk', icon: Sparkles },
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'leads', label: 'Leads', icon: Users },
   { id: 'calls', label: 'Calls', icon: Phone },
@@ -51,6 +53,10 @@ const views = [
   { id: 'settings', label: 'Settings', icon: Settings2 },
 ];
 const titles: Record<string, string[]> = {
+  autopilot: [
+    'The agent owns the next step.',
+    'Set direction once. Follow progress and handle exceptions.',
+  ],
   overview: ['A clearer view of every conversation.', 'Your sales workspace, connected.'],
   leads: [
     'Build the right conversations.',
@@ -104,7 +110,7 @@ export default function Workspace() {
   const [data, setData] = useState<Data | null>(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
-    [view, setView] = useState('overview'),
+    [view, setView] = useState('autopilot'),
     [toast, setToast] = useState(''),
     [search, setSearch] = useState(''),
     [filter, setFilter] = useState('All'),
@@ -688,6 +694,7 @@ export default function Workspace() {
               changes.
             </div>
           )}
+          {view === 'autopilot' && <Autopilot data={data} act={act} openLead={openLead} />}
           {view === 'overview' && (
             <>
               <div className="filter-bar">

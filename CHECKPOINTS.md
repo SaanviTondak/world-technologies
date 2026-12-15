@@ -30,3 +30,10 @@ The feature branch and `git log` are the source of truth for checkpoint commit I
 - Routine requested information, acknowledgements, declines and explicit-time callbacks can proceed without per-contact staff tasks. Engineering/unclear requests hand off with context. Pause, takeover, consent, source scope and provider activation remain server-enforced.
 - Added authenticated source-bound enquiry intake with permission evidence and event deduplication. No scraping or purchased contact discovery; sources remain supplied by the business.
 - Migration 005 applied; 47 unit/database/provider tests pass. Type checks and lint pass. New agent-desk frontend/browser verification and final documentation are in progress at this checkpoint. No real external actions performed.
+
+## Agent desk and autonomous journey verified — 2026-12-15
+
+- Agent desk is the default screen: standing objective/limits, source-batch admission, agent-owned work, decision reasons and an exceptions/handoff queue. Manual CRM/campaign screens remain overrides.
+- Added a one-click demo showing automatic queue creation, calling, captured follow-up permission and simulated delivery with no staff task for the routine contact; only the engineering contact receives a handoff. Email-only enquiries can receive a permitted written response without assuming phone permission.
+- Documentation explains the secured first-party intake connector, permission evidence, bounded reply rules and remaining source/provider setup. No external website connector or prospect scraper was deployed.
+- Checks: 50 unit/database/provider tests, four browser tests (including the new agent journey), TypeScript, lint and production build pass. No real calls/messages/bookings or public deployment were performed.

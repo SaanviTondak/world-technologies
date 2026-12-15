@@ -95,3 +95,7 @@ Active contact records and minimal destination-based suppression records are ret
 - Latency is explicitly unavailable. No fabricated opens, reads, recordings, delivery, booking success, guarantees or certification claims.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md), [INTEGRATIONS.md](INTEGRATIONS.md), [TESTING.md](TESTING.md) and [CHECKPOINTS.md](CHECKPOINTS.md).
+
+## Agent desk: delegate the routine workflow
+
+The default screen now supports a standing sales objective. It admits reviewed source batches or authenticated website enquiries, creates cold/enquiry queues and records automatically, and manages routine calls, requested follow-ups and callbacks. Humans receive engineering/unclear-request handoffs and operational exceptions. Use **Run agent demonstration** to see the workflow complete without manually creating leads or campaigns. See [AGENTIC_WORKFLOW.md](AGENTIC_WORKFLOW.md) for setup, source intake and the exact autonomy boundaries. This supersedes the earlier manual walkthrough as the primary operating model; the manual views remain available for inspection and override.

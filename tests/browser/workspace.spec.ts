@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 test('overview, navigation and mobile layout', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('/');
+  await page.goto('/?view=overview');
   await expect(page.getByRole('heading', { name: 'Sales overview' })).toBeVisible();
   await expect(page.getByText('Demo mode', { exact: true })).toBeVisible();
   await page.screenshot({ path: '.data/overview-desktop.png', fullPage: true });
@@ -148,4 +148,57 @@ test('API rejects cross-origin mutation and unauthenticated public webhooks in d
     data: { message: { type: 'status-update' } },
   });
   expect(w.status()).toBe(403);
+});
+
+test('agent desk owns intake, queues, call and follow-up; only engineering needs a human', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Agent desk', exact: true })).toBeVisible();
+  const response = page.waitForResponse(
+    (r) =>
+      r.url().endsWith('/api/workspace') &&
+      r.request().method() === 'POST' &&
+      r.request().postDataJSON()?.action === 'demoAutopilot',
+  );
+  await page.getByRole('button', { name: 'Run agent demonstration' }).click();
+  const result = await (await response).json();
+  expect(result.ids).toHaveLength(2);
+  let snapshot: any;
+  await expect
+    .poll(
+      async () => {
+        snapshot = await (await page.request.get('/api/workspace')).json();
+        return snapshot.messages.some(
+          (m: any) => m.contact_id === result.ids[0] && m.data.status === 'simulated-delivered',
+        );
+      },
+      { timeout: 30000 },
+    )
+    .toBe(true);
+  const info = snapshot.contacts.find((c: any) => c.id === result.ids[0]);
+  const engineering = snapshot.contacts.find((c: any) => c.id === result.ids[1]);
+  expect(snapshot.tasks.filter((t: any) => t.contact_id === info.id)).toHaveLength(0);
+  expect(
+    snapshot.tasks.filter((t: any) => t.contact_id === engineering.id && t.data.agentHandoff),
+  ).toHaveLength(1);
+  await expect(page.getByRole('row').filter({ hasText: info.data.company })).toContainText(
+    'Monitor replies',
+    { timeout: 15000 },
+  );
+  await expect(
+    page.locator('.agent-case').filter({ hasText: engineering.data.company }),
+  ).toContainText('Needs human');
+  await page.screenshot({ path: '.data/agent-desk-desktop.png', fullPage: true });
+  await page.reload();
+  await expect(page.getByRole('row').filter({ hasText: info.data.company })).toContainText(
+    'Monitor replies',
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: '.data/agent-desk-mobile.png',
+    fullPage: true,
+    animations: 'disabled',
+  });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

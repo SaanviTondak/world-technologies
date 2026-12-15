@@ -249,6 +249,17 @@ test('requested callbacks are scheduled by the agent instead of becoming staff c
     assert.equal(jobs.length, 1);
     assert.equal(jobs[0].payload.requestedCallback, true);
     assert.equal((await list(tx, 'tasks', l.id)).length, 0);
+    const call = (await list(tx, 'calls', l.id))[0];
+    const result = await executeTool(tx, call, {
+      id: 'human-request-' + randomUUID(),
+      function: {
+        name: 'create_callback_task',
+        arguments: { reason: 'Please ask a human engineer to call', target: 'human' },
+      },
+    });
+    assert.equal(result.status, 'human_callback_requested');
+    assert.equal((await list(tx, 'agent_cases', l.id))[0].data.owner, 'human');
+    assert.equal((await list(tx, 'tasks', l.id)).length, 1);
   });
 });
 test('tenant and role restrictions apply to agent policies and decisions', async () => {
@@ -334,5 +345,98 @@ test('server-to-server intake authenticates, binds source/tenant, records eviden
   } finally {
     process.env.APP_MODE = 'demo';
     await sql`update organisations set mode='demo' where id=${ctx.orgId}`;
+  }
+});
+
+test('an email-only enquiry is answered without assuming phone permission or creating a campaign task', async () => {
+  const l = await lead('Written enquiry', {
+    phone: '',
+    voicePermission: false,
+    emailPermission: true,
+  });
+  await drain();
+  await tenant(ctx, async (tx) => {
+    assert.equal((await list(tx, 'calls', l.id)).length, 0);
+    const messages = await list(tx, 'messages', l.id);
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].data.status, 'simulated-delivered');
+    assert.equal((await list(tx, 'tasks', l.id)).length, 0);
+  });
+});
+
+test('a revoked response template is blocked again immediately before automatic dispatch', async () => {
+  const l = await lead('Revoked response');
+  await drain();
+  await tenant(ctx, async (tx) => {
+    const cfg = (await policy(tx))!;
+    const m = (await list(tx, 'messages', l.id)).find((m) => m.data.autopilot)!;
+    await patch(tx, 'templates', templateId, { approved: false });
+    await assert.rejects(
+      () =>
+        autopilotGuard(tx, { autopilot: true, policyVersion: cfg.version, messageId: m.id }, l.id),
+      /revoked/,
+    );
+    await patch(tx, 'templates', templateId, { approved: true });
+  });
+});
+
+test('pausing an active agent call cannot bypass calendar policy through the legacy booking path', async () => {
+  const l = await lead('Calendar policy');
+  await drain();
+  const keys = [
+    'GOOGLE_CLIENT_ID',
+    'GOOGLE_CLIENT_SECRET',
+    'GOOGLE_REFRESH_TOKEN',
+    'GOOGLE_CALENDAR_ID',
+  ];
+  const previous = keys.map((k) => process.env[k]);
+  try {
+    await tenant(ctx, async (tx) => {
+      const call = (await list(tx, 'calls', l.id))[0];
+      await autopilotAction(ctx, tx, {
+        action: 'saveAutopilot',
+        data: { ...config(), enabled: false },
+      });
+      process.env.APP_MODE = 'test';
+      keys.forEach((k) => (process.env[k] = 'fixture-only'));
+      await executeTool(tx, call, {
+        id: 'paused-booking-' + randomUUID(),
+        function: {
+          name: 'book_meeting',
+          arguments: { start: new Date(Date.now() + 7 * 86400000).toISOString() },
+        },
+      });
+      assert.equal(
+        (
+          await tx`select id from jobs where org_id=${ctx.orgId} and contact_id=${l.id} and kind='book'`
+        ).length,
+        0,
+      );
+      process.env.APP_MODE = 'demo';
+      await autopilotAction(ctx, tx, { action: 'saveAutopilot', data: config() });
+      const result = await executeTool(tx, call, {
+        id: 'allowed-booking-' + randomUUID(),
+        function: {
+          name: 'book_meeting',
+          arguments: { start: new Date(Date.now() + 8 * 86400000).toISOString() },
+        },
+      });
+      assert.equal(result.confirmed, false);
+      const [j] =
+        await tx`select * from jobs where org_id=${ctx.orgId} and contact_id=${l.id} and kind='book'`;
+      assert.equal(j.payload.autopilot, true);
+    });
+    await drain();
+    await tenant(ctx, async (tx) =>
+      assert.ok(
+        (await list(tx, 'meetings', l.id)).some((m) => m.data.status === 'Simulated booking'),
+      ),
+    );
+  } finally {
+    process.env.APP_MODE = 'demo';
+    keys.forEach((k, i) => {
+      if (previous[i] === undefined) delete process.env[k];
+      else process.env[k] = previous[i];
+    });
   }
 });

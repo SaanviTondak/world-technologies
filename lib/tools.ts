@@ -79,6 +79,21 @@ export async function executeTool(tx: Tx, call: Entity, toolCall: Data) {
       if (
         call.data.autopilot &&
         cfg?.enabled &&
+        (d.target === 'human' || /engineer|quotation|quote|human|person/i.test(d.reason))
+      ) {
+        await handoff(tx, lead, `human-callback:${id}`, d.reason);
+        if (d.dueAt) {
+          const task = (await list(tx, 'tasks', lead.id)).find(
+            (t) => t.data.agentHandoff && t.data.status === 'Open',
+          );
+          if (task) await patch(tx, 'tasks', task.id, { dueAt: d.dueAt });
+        }
+        result = { status: 'human_callback_requested', scheduledCall: false };
+        break;
+      }
+      if (
+        call.data.autopilot &&
+        cfg?.enabled &&
         d.target !== 'human' &&
         !/engineer|quotation|quote|human|person/i.test(d.reason) &&
         d.dueAt
@@ -178,9 +193,10 @@ export async function executeTool(tx: Tx, call: Entity, toolCall: Data) {
         lead.id,
       );
       const cfg = await policy(tx);
-      const managed = call.data.autopilot && cfg?.enabled;
+      const managed = !!call.data.autopilot;
+      const allowedByPolicy = !managed || !!(cfg?.enabled && cfg.autoBook);
       if (
-        (!managed || cfg.autoBook) &&
+        allowedByPolicy &&
         ((mode() !== 'demo' && readiness().find((x) => x.capability === 'calendar')?.ready) ||
           (mode() === 'demo' && managed))
       ) {
@@ -188,7 +204,7 @@ export async function executeTool(tx: Tx, call: Entity, toolCall: Data) {
           tx,
           'book',
           lead.id,
-          { meetingId: m.id, ...(managed ? { autopilot: true, policyVersion: cfg.version } : {}) },
+          { meetingId: m.id, ...(managed ? { autopilot: true, policyVersion: cfg!.version } : {}) },
           `book:${m.id}`,
         );
         await patch(tx, 'meetings', m.id, { status: 'Booking queued' });
