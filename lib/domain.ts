@@ -1,3 +1,4 @@
+import { agentEvent, policy, autopilotAction } from './autopilot';
 import { randomUUID, createHash } from 'node:crypto';
 import { z } from 'zod';
 import { sql, type Tx, list, get, insert, patch, lockOrg, writeAccess } from './db';
@@ -96,7 +97,9 @@ export async function createLead(tx: Tx, input: unknown) {
     throw new Error(
       'Possible duplicate person at this company. Review the existing record. Shared phone alone is not a duplicate.',
     );
-  return insert(tx, 'contacts', { ...d, demo: mode() === 'demo', suppressed: false });
+  const lead = await insert(tx, 'contacts', { ...d, demo: mode() === 'demo', suppressed: false });
+  await agentEvent(tx, lead.id, `intake:${lead.id}`);
+  return lead;
 }
 export async function suppress(
   tx: Tx,
@@ -164,20 +167,28 @@ export async function incomingReply(
     (x) => x.id !== message.id && ['scheduled', 'queued'].includes(x.data.status),
   ))
     await patch(tx, 'messages', m.id, { status: 'paused', reason: 'Reply received' });
-  await insert(
-    tx,
-    'tasks',
-    {
-      title: 'Reply received · review and respond',
-      status: 'Open',
-      owner: lead.data.owner,
-      dueAt: new Date().toISOString(),
-      messageId: message.id,
-    },
-    lead.id,
-  );
   if (/\b(stop|unsubscribe|do not contact|remove me)\b/i.test(body))
     await suppress(tx, lead, 'Inbound opt-out', 'all', channel);
+  const cfg = await policy(tx);
+  const managed =
+    cfg?.enabled &&
+    cfg.sources.includes(lead.data.source) &&
+    (await list(tx, 'agent_cases', lead.id)).length > 0;
+  if (managed)
+    await agentEvent(tx, lead.id, `reply:${message.id}`, { kind: 'reply', messageId: message.id });
+  else
+    await insert(
+      tx,
+      'tasks',
+      {
+        title: 'Reply received · review and respond',
+        status: 'Open',
+        owner: lead.data.owner,
+        dueAt: new Date().toISOString(),
+        messageId: message.id,
+      },
+      lead.id,
+    );
   return message;
 }
 export async function applyCallEvent(tx: Tx, call: Entity, event: Data, key: string) {
@@ -270,7 +281,7 @@ export async function applyCallEvent(tx: Tx, call: Entity, event: Data, key: str
               updates[field] = d.analysis[extracted];
           await patch(tx, 'contacts', lead.id, updates);
         }
-        if (d.analysis?.requestedNextAction)
+        if (!current.data.autopilot && d.analysis?.requestedNextAction)
           await insert(
             tx,
             'tasks',
@@ -283,7 +294,11 @@ export async function applyCallEvent(tx: Tx, call: Entity, event: Data, key: str
             },
             lead.id,
           );
-        if (d.humanContact === true && ['email', 'sms'].includes(d.analysis?.preferredChannel)) {
+        if (
+          !current.data.autopilot &&
+          d.humanContact === true &&
+          ['email', 'sms'].includes(d.analysis?.preferredChannel)
+        ) {
           const channel = d.analysis.preferredChannel;
           const template = (await list(tx, 'templates')).find(
             (t) =>
@@ -320,6 +335,7 @@ export async function applyCallEvent(tx: Tx, call: Entity, event: Data, key: str
     }
 
     if (
+      !current.data.autopilot &&
       !current.data.retryConsidered &&
       ['voicemail', 'no-answer', 'busy'].includes(d.outcome || event.endedReason) &&
       call.data.campaignId
@@ -368,18 +384,27 @@ export async function applyCallEvent(tx: Tx, call: Entity, event: Data, key: str
       await patch(tx, 'usage', usage.id, { actualUsd: d.providerCostUsd, reservedUsd: 0 });
   }
   await patch(tx, 'calls', call.id, d);
+  if (current.data.autopilot && d.analysis && !current.data.analysisApplied)
+    await agentEvent(tx, call.contact_id!, `analysis:${call.id}`, {
+      kind: 'call',
+      callId: call.id,
+    });
   return { ok: true };
 }
 export async function action(ctx: Context, tx: Tx, input: Data): Promise<any> {
   writeAccess(ctx);
   await lockOrg(tx);
+  if (['saveAutopilot', 'agentOwnership', 'admitBatch', 'demoAutopilot'].includes(input.action))
+    return autopilotAction(ctx, tx, input);
   switch (input.action) {
     case 'createLead':
       return createLead(tx, input.data);
     case 'updateLead': {
       const lead = await get(tx, 'contacts', z.uuid().parse(input.id));
       const d = validateLead({ ...lead.data, ...input.data });
-      return patch(tx, 'contacts', lead.id, d);
+      const updated = await patch(tx, 'contacts', lead.id, d);
+      await agentEvent(tx, lead.id, `correction:${randomUUID()}`);
+      return updated;
     }
     case 'importPreview':
       return csvPreview(z.string().parse(input.csv), input.mapping || {});

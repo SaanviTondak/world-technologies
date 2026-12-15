@@ -1,3 +1,4 @@
+import { policy, agentEvent, handoff } from './autopilot';
 import { z } from 'zod';
 import { get, insert, patch, list, lockOrg, type Tx } from './db';
 import { type Entity, type Data } from './types';
@@ -65,11 +66,34 @@ export async function executeTool(tx: Tx, call: Entity, toolCall: Data) {
     }
     case 'create_callback_task': {
       const d = z
-        .object({ reason: z.string().min(1).max(500), dueAt: iso.optional() })
+        .object({
+          reason: z.string().min(1).max(500),
+          dueAt: iso.optional(),
+          target: z.enum(['agent', 'human']).optional(),
+        })
         .strict()
         .parse(args);
       if (d.dueAt && new Date(d.dueAt) <= new Date())
         throw new Error('Callback time must be in the future');
+      const cfg = await policy(tx);
+      if (
+        call.data.autopilot &&
+        cfg?.enabled &&
+        d.target !== 'human' &&
+        !/engineer|quotation|quote|human|person/i.test(d.reason) &&
+        d.dueAt
+      ) {
+        await agentEvent(tx, lead.id, `callback:${id}`, {
+          requestedCallback: true,
+          callbackAt: d.dueAt,
+        });
+        result = {
+          status: 'agent_callback_requested',
+          scheduledCall: false,
+          message: 'Agent will schedule within approved calling hours',
+        };
+        break;
+      }
       await insert(
         tx,
         'tasks',
@@ -90,6 +114,23 @@ export async function executeTool(tx: Tx, call: Entity, toolCall: Data) {
         .object({ question: z.string().min(1).max(2000) })
         .strict()
         .parse(args);
+      if (call.data.autopilot) {
+        const cfg = await policy(tx);
+        if (
+          cfg &&
+          /services|offer|reverse osmosis|ultrafiltration|maintenance|water audit/i.test(
+            d.question,
+          ) &&
+          !/quote|price|safety|diagnos|compliance|guarantee|emergency/i.test(d.question)
+        ) {
+          const version = await get(tx, 'agent_versions', cfg.agentVersionId);
+          result = { status: 'answered_from_approved_facts', information: version.data.facts };
+          break;
+        }
+        await handoff(tx, lead, `tool-handoff:${id}`, 'Engineer question: ' + d.question);
+        result = { status: 'engineer_review_requested' };
+        break;
+      }
       await insert(
         tx,
         'tasks',
@@ -136,15 +177,28 @@ export async function executeTool(tx: Tx, call: Entity, toolCall: Data) {
         },
         lead.id,
       );
-      if (mode() !== 'demo' && readiness().find((x) => x.capability === 'calendar')?.ready) {
-        await enqueue(tx, 'book', lead.id, { meetingId: m.id }, `book:${m.id}`);
+      const cfg = await policy(tx);
+      const managed = call.data.autopilot && cfg?.enabled;
+      if (
+        (!managed || cfg.autoBook) &&
+        ((mode() !== 'demo' && readiness().find((x) => x.capability === 'calendar')?.ready) ||
+          (mode() === 'demo' && managed))
+      ) {
+        await enqueue(
+          tx,
+          'book',
+          lead.id,
+          { meetingId: m.id, ...(managed ? { autopilot: true, policyVersion: cfg.version } : {}) },
+          `book:${m.id}`,
+        );
         await patch(tx, 'meetings', m.id, { status: 'Booking queued' });
       }
       result = {
         status: 'pending',
         confirmed: false,
         meetingRequestId: m.id,
-        message: 'Staff will confirm after calendar booking succeeds',
+        message:
+          'Meeting is pending. Confirmation follows only after the calendar booking succeeds.',
       };
       break;
     }

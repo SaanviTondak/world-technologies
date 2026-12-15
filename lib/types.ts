@@ -28,6 +28,8 @@ export const tables = [
   'usage',
   'audit_entries',
   'settings',
+  'agent_cases',
+  'agent_decisions',
 ] as const;
 export type Table = (typeof tables)[number];
 export const DEMO_ORG = '10000000-0000-4000-8000-000000000001';

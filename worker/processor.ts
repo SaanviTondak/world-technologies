@@ -1,3 +1,5 @@
+import { executeTool } from '../lib/tools';
+import { supervise, autopilotGuard, caseFor, policy } from '../lib/autopilot';
 import { sql, tenant, get, list, insert, patch, lockOrg } from '../lib/db';
 import { type Context, type Entity } from '../lib/types';
 import {
@@ -36,6 +38,18 @@ export async function tick() {
       const [org] = await tx`select * from organisations where id=${ctx.orgId}`;
       if (!org || org.mode !== mode())
         throw new Error('Organisation mode does not match process mode');
+      if (job.kind === 'supervise') {
+        await supervise(tx, job.contact_id, job.payload);
+        await tx`update jobs set state='succeeded',lease_until=null where org_id=${ctx.orgId} and id=${job.id}`;
+        deferred = true;
+        return;
+      }
+      if (job.payload.autopilot && (await policy(tx))?.enabled === false) {
+        await tx`update jobs set state='queued',run_at=now()+interval '60 seconds',lease_until=null,error='Agent paused' where id=${job.id} and org_id=${ctx.orgId}`;
+        deferred = true;
+        return;
+      }
+      await autopilotGuard(tx, job.payload, job.contact_id);
       if (job.kind === 'send') {
         const m = await get(tx, 'messages', job.payload.messageId);
         const target = await assertMessageAllowed(tx, m);
@@ -122,6 +136,7 @@ export async function tick() {
         'calls',
         {
           status: 'queued',
+          autopilot: !!job.payload.autopilot,
           jobId: job.id,
           campaignId: c.id,
           agentVersionId: agent.id,
@@ -152,6 +167,7 @@ export async function tick() {
       await lockOrg(tx);
       const s = (await settings(tx)).data;
       const lead = job.contact_id ? await get(tx, 'contacts', job.contact_id) : null;
+      await autopilotGuard(tx, job.payload, job.contact_id);
       if (s.stopOutreach) throw new Error('Global stop is on');
       const reservedTotal = (await list(tx, 'usage')).reduce(
         (n, x) => n + Number(x.data.actualUsd ?? x.data.reservedUsd ?? 0),
@@ -170,15 +186,25 @@ export async function tick() {
         if (mode() !== 'demo' && (!s.activated || !inWindow(new Date(), { ...s, ...c.data })))
           throw new Error('Outreach inactive or outside calling window');
         if (mode() === 'demo') {
+          const routineAgent =
+            job.payload.autopilot && lead!.data.agentDemoScenario !== 'engineering';
+          const followupQuote = routineAgent
+            ? 'Please email a service overview.'
+            : 'Please ask an engineer to email me.';
           const analysis = {
             outcome: 'qualified',
-            interest: 'Discuss maintenance with an engineer',
+            interest: routineAgent
+              ? 'Receive service information'
+              : 'Discuss maintenance with an engineer',
             serviceCategory: lead!.data.service,
             existingSystem: lead!.data.equipment || null,
             painPoints: 'Review maintenance needs',
             timeline: 'Next month',
             role: null,
-            requestedNextAction: 'Arrange engineer follow-up',
+            requestedNextAction:
+              job.payload.autopilot && lead!.data.agentDemoScenario !== 'engineering'
+                ? 'Send requested service information'
+                : 'Arrange engineer follow-up',
             preferredChannel: 'email',
             humanContact: true,
             evidence: [{ field: 'timeline', quote: 'We are planning for next month.' }],
@@ -194,6 +220,18 @@ export async function tick() {
             { type: 'status-update', status: 'in-progress' },
             `demo:${job.id}:started`,
           );
+          if (job.payload.autopilot)
+            await executeTool(tx, call, {
+              id: `demo-pref-${job.id}`,
+              function: {
+                name: 'record_followup_preference',
+                arguments: {
+                  channel: 'email',
+                  permitted: true,
+                  evidence: followupQuote,
+                },
+              },
+            });
           await applyCallEvent(
             tx,
             call,
@@ -216,15 +254,17 @@ export async function tick() {
                   },
                   {
                     role: 'bot',
-                    message:
-                      'Would you like a human engineer to follow up, and which channel would you prefer?',
+                    message: routineAgent
+                      ? 'Would you like an overview by email?'
+                      : 'Would you like a human engineer to follow up, and which channel would you prefer?',
                   },
-                  { role: 'user', message: 'Please ask an engineer to email me.' },
+                  { role: 'user', message: followupQuote },
                 ],
               },
               analysis: {
-                summary:
-                  'Simulated qualification: RO maintenance review for next month. Engineer email requested. Staff must review channel permission before sending.',
+                summary: job.payload.autopilot
+                  ? 'Simulated agent conversation. Follow-up preference was explicitly recorded by the call tool. Next actions are selected under the approved objective.'
+                  : 'Simulated qualification: RO maintenance review for next month. Engineer email requested. Staff must review channel permission before sending.',
                 structuredData: analysis,
               },
             },
@@ -236,6 +276,7 @@ export async function tick() {
             lead!,
             s.assistants[call.data.agentVersionId][c.data.type],
             call.id,
+            job.payload.autopilot ? (await policy(tx))?.objective : undefined,
           );
           if (!('id' in r))
             throw new Error('Unexpected Vapi response; reconcile provider dashboard');
@@ -272,15 +313,25 @@ export async function tick() {
             await tx`update jobs set provider_id=${r.sid} where id=${job.id} and org_id=${ctx.orgId}`;
           }
         }
+        if (job.payload.autopilot) {
+          const c = await caseFor(tx, lead!);
+          await patch(tx, 'agent_cases', c.id, {
+            state: 'Waiting',
+            reason: 'Requested information sent; monitoring for a reply',
+            nextAction: 'Monitor replies',
+          });
+        }
       } else if (job.kind === 'book') {
-        if (!s.activated) throw new Error('Outreach inactive');
+        if (mode() !== 'demo' && !s.activated) throw new Error('Outreach inactive');
         const m = await get(tx, 'meetings', job.payload.meetingId);
-        if (mode() === 'demo') throw new Error('Demo requests cannot book external calendars');
-        dispatched = true;
-        const r = await bookCalendar(m);
+        if (mode() === 'demo' && !job.payload.autopilot)
+          throw new Error('Demo requests cannot book external calendars');
+        dispatched = mode() !== 'demo';
+        const r = mode() === 'demo' ? { id: `demo-${m.id}` } : await bookCalendar(m);
         await patch(tx, 'meetings', m.id, {
-          status: 'Confirmed',
+          status: mode() === 'demo' ? 'Simulated booking' : 'Confirmed',
           providerId: r.id,
+          simulated: mode() === 'demo',
           confirmedAt: new Date().toISOString(),
         });
         await tx`update jobs set provider_id=${r.id} where id=${job.id} and org_id=${ctx.orgId}`;
@@ -297,6 +348,16 @@ export async function tick() {
       dispatched = false;
     await sql`update jobs set state=${dispatched ? 'ambiguous' : 'failed'},error=${error.slice(0, 500)},lease_until=null,updated_at=now() where id=${job.id}`;
     await tenant(ctx, async (tx) => {
+      if (job.payload.autopilot) {
+        const c = await caseFor(tx, await get(tx, 'contacts', job.contact_id));
+        await patch(tx, 'agent_cases', c.id, {
+          state: 'Blocked',
+          reason: error,
+          nextAction: dispatched
+            ? 'Reconcile provider acceptance'
+            : 'Resolve setup, permission or budget issue',
+        });
+      }
       if (preparedCall) {
         await patch(tx, 'calls', preparedCall.id, {
           status: dispatched ? 'ambiguous' : 'failed',

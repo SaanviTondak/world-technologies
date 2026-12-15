@@ -16,7 +16,12 @@ export async function publishAssistant(config: typeof defaultAgent, type: 'cold'
     timeoutInSeconds: 15,
   });
 }
-export async function placeCall(lead: Entity, assistantId: string, callId: string) {
+export async function placeCall(
+  lead: Entity,
+  assistantId: string,
+  callId: string,
+  objective = 'Qualify the requirement and arrange the requested next step',
+) {
   assertDestination(lead.data.phone);
   return vapi().calls.create(
     {
@@ -25,6 +30,7 @@ export async function placeCall(lead: Entity, assistantId: string, callId: strin
       customer: { number: lead.data.phone },
       assistantOverrides: {
         variableValues: {
+          outreachObjective: objective,
           leadContext: JSON.stringify({
             name: lead.data.name,
             company: lead.data.company,

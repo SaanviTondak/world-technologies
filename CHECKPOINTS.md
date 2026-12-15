@@ -23,3 +23,10 @@ Demo startup currently uses three terminals: `npm run db:start`; `npm run setup 
 - Owner next steps: separate Supabase test project and invited admin; initialise org; provision carrier/number and SMS sender; configure Vapi credential, Resend DNS/receiving and Google OAuth; publish reviewed saved assistants; populate owner-only allowlist; explicitly activate restricted outreach. See INTEGRATIONS.md before any account test.
 
 The feature branch and `git log` are the source of truth for checkpoint commit IDs. Local database, screenshots, logs, generated histories and secrets are excluded from Git.
+
+## Agent-owned outreach orchestration — 2026-12-15
+
+- Added a standing objective/policy, automatic cold/enquiry queue creation, source admission, per-contact agent ownership and persisted decision reasons. Supervisor consumes AI call extraction through durable jobs and uses bounded server rules to choose actions.
+- Routine requested information, acknowledgements, declines and explicit-time callbacks can proceed without per-contact staff tasks. Engineering/unclear requests hand off with context. Pause, takeover, consent, source scope and provider activation remain server-enforced.
+- Added authenticated source-bound enquiry intake with permission evidence and event deduplication. No scraping or purchased contact discovery; sources remain supplied by the business.
+- Migration 005 applied; 47 unit/database/provider tests pass. Type checks and lint pass. New agent-desk frontend/browser verification and final documentation are in progress at this checkpoint. No real external actions performed.

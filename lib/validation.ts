@@ -95,5 +95,6 @@ export const extractionSchema = z.object({
   requestedNextAction: z.string().nullable(),
   preferredChannel: z.enum(['email', 'sms', 'phone', 'unknown']).nullable(),
   humanContact: z.boolean().nullable(),
+  callbackAt: z.iso.datetime({ offset: true }).nullable().optional(),
   evidence: z.array(z.object({ field: z.string(), quote: z.string() })).default([]),
 });
