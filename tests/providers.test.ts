@@ -1,3 +1,4 @@
+import './local-db-guard';
 import { NextRequest } from 'next/server';
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';

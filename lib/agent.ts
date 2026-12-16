@@ -159,7 +159,9 @@ export function assistantPayload(
         excludedStatusCodes: [400, 401, 403, 404],
       },
     },
-    serverMessages: ['status-update', 'end-of-call-report', 'transcript', 'tool-calls'],
+    // Per-utterance transcript events are omitted: the end-of-call report carries the full
+    // transcript, and per-turn writes would queue ahead of live tool calls.
+    serverMessages: ['status-update', 'end-of-call-report', 'tool-calls'],
     maxDurationSeconds: config.maxDurationSeconds,
     silenceTimeoutSeconds: 30,
     artifactPlan: { recordingEnabled: false },

@@ -4,6 +4,7 @@ import Autopilot from './autopilot';
 import { useRouter } from 'next/navigation';
 import { useState, useEffect, useMemo, type FormEvent } from 'react';
 import {
+  Mic,
   ArrowDownToLine,
   ArrowRight,
   ArrowUpRight,
@@ -1284,6 +1285,11 @@ export default function Workspace() {
                           Publishing creates saved cold/enquiry assistants. No call is placed.
                           Existing campaigns retain their pinned version.
                         </p>
+                        {!demo && (
+                          <Link className="btn" href="/voice-test">
+                            <Mic size={15} /> Browser voice test
+                          </Link>
+                        )}
                       </div>
                     ) : (
                       <Empty

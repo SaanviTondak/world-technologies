@@ -2069,3 +2069,61 @@ th {
   white-space: nowrap;
   border: 0;
 }
+
+/* Browser voice test */
+.voice-test {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+.voice-test > .btn {
+  justify-self: start;
+}
+.voice-test h1 {
+  font-size: 1.4rem;
+  margin: 0 0 4px;
+}
+.voice-test h3 {
+  margin: 18px 0 6px;
+  font-size: 0.95rem;
+}
+.voice-test-form {
+  display: grid;
+  gap: 12px;
+}
+.voice-test-form .btn {
+  justify-self: start;
+}
+.voice-transcript {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.voice-transcript li {
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: #f3f6f7;
+}
+.voice-transcript li.assistant {
+  background: #edf6f5;
+}
+.voice-transcript strong {
+  margin-right: 6px;
+}
+.voice-result {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 8px 0 0;
+}
+.voice-result dt {
+  color: #5b6b73;
+}
+.voice-result dd {
+  margin: 0;
+}

@@ -1,9 +1,11 @@
-import { type Data, type Context } from './types';
-import { sql, tenant, get, insert, patch, list, lockOrg } from './db';
+import { type Data, type Context, type Entity } from './types';
+import { sql, tenant, get, insert, patch, list, lockOrg, type Tx } from './db';
 import { required, mode } from './config';
 import { applyCallEvent, incomingReply, eventHash } from './domain';
 import { executeTool } from './tools';
-import { resend } from './providers';
+import { resend, reconcileCall } from './providers';
+import { bindWebTestCall } from './voice-test';
+import { type Vapi } from '@vapi-ai/server-sdk';
 import { equalSecret } from './auth';
 import twilio from 'twilio';
 export function verifyVapi(auth: string | null) {
@@ -35,6 +37,20 @@ export async function webhook(provider: string, payload: Data, receiptKey?: stri
   const orgId = required('WORKSPACE_ORG_ID');
   const ctx: Context = { orgId, userId: '10000000-0000-4000-8000-000000000004', role: 'admin' };
   const key = receiptKey || eventHash(payload);
+  // Browser (web) calls carry no phone-number identity. Fetch the call from Vapi with the
+  // private key BEFORE taking database locks; binding then trusts only that provider copy.
+  let remoteWebCall: Vapi.Call | undefined;
+  const pc = payload.message?.call;
+  if (
+    provider === 'vapi' &&
+    mode() === 'test' &&
+    pc?.type === 'webCall' &&
+    typeof pc.id === 'string' &&
+    !pc.phoneNumberId
+  ) {
+    const bound = await tenant(ctx, (tx) => callByProviderId(tx, pc.id));
+    if (!bound) remoteWebCall = await reconcileCall(pc.id).catch(() => undefined);
+  }
   // Receipt and effects commit atomically; retries wait for advisory lock and return cached responses.
   return tenant(ctx, async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtextextended(${provider + ':' + key},0))`;
@@ -51,13 +67,15 @@ export async function webhook(provider: string, payload: Data, receiptKey?: stri
         const phoneNumberId = m.call.phoneNumberId || m.phoneNumber?.id;
         if (phoneNumberId && phoneNumberId !== required('VAPI_PHONE_NUMBER_ID'))
           throw new Error('Phone number is not assigned to this workspace');
-        let call = (await list(tx, 'calls')).find((x) => x.data.providerId === m.call.id);
+        let call = await callByProviderId(tx, m.call.id);
         if (!call && typeof m.call.name === 'string' && /^wt-[0-9a-f-]{36}$/.test(m.call.name)) {
           const candidate = await get(tx, 'calls', m.call.name.slice(3));
           if (!candidate.data.providerId || candidate.data.providerId === m.call.id) {
             call = await patch(tx, 'calls', candidate.id, { providerId: m.call.id });
           }
         }
+        if (!call && remoteWebCall && remoteWebCall.id === m.call.id)
+          call = await bindWebTestCall(tx, remoteWebCall);
         if (!call && !phoneNumberId)
           throw new Error('Unbound call lacks workspace number identity');
         if (!call && m.call.type === 'inboundPhoneCall') {
@@ -205,4 +223,9 @@ export async function webhook(provider: string, payload: Data, receiptKey?: stri
     await tx`insert into webhook_receipts(provider,event_key,org_id,response) values(${provider},${key},${orgId},${sql.json(response)})`;
     return response;
   });
+}
+async function callByProviderId(tx: Tx, providerId: string) {
+  const [row] =
+    await tx`select * from calls where org_id=current_setting('app.org_id')::uuid and data->>'providerId'=${providerId}`;
+  return row as Entity | undefined;
 }

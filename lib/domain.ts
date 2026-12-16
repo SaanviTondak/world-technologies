@@ -49,6 +49,7 @@ export async function eligibility(
 ) {
   const reasons: string[] = [];
   const s = (await settings(tx)).data;
+  if (lead.data.voiceTest) reasons.push('Browser voice-test persona; never contacted');
   if (await isSuppressed(tx, lead, 'phone')) reasons.push('Do not contact');
   if (!lead.data.voicePermission || !lead.data.basis)
     reasons.push('Voice contact basis requires staff review');
@@ -297,6 +298,7 @@ export async function applyCallEvent(tx: Tx, call: Entity, event: Data, key: str
           );
         if (
           !current.data.autopilot &&
+          !current.data.webTest &&
           d.humanContact === true &&
           ['email', 'sms'].includes(d.analysis?.preferredChannel)
         ) {
@@ -785,6 +787,7 @@ export async function action(ctx: Context, tx: Tx, input: Data): Promise<any> {
 export async function assertMessageAllowed(tx: Tx, m: Entity) {
   const lead = await get(tx, 'contacts', m.contact_id!);
   const s = (await settings(tx)).data;
+  if (lead.data.voiceTest) throw new Error('Browser voice-test persona is never contacted');
   if (s.stopOutreach) throw new Error('Global stop is on');
   if (await isSuppressed(tx, lead, m.data.channel)) throw new Error('Contact suppressed');
   if (!lead.data[m.data.channel === 'email' ? 'emailPermission' : 'smsPermission'])

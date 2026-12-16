@@ -18,7 +18,12 @@ export function readiness() {
       keys: ['BRAVE_SEARCH_API_KEY'],
     },
     {
-      name: 'Vapi voice · ElevenLabs TTS',
+      name: 'Vapi browser voice test · ElevenLabs TTS (no carrier)',
+      capability: 'voiceBrowser',
+      keys: ['VAPI_API_KEY', 'VAPI_WEBHOOK_SECRET', 'VAPI_SERVER_CREDENTIAL_ID', 'APP_URL'],
+    },
+    {
+      name: 'Vapi phone outbound · ElevenLabs TTS (needs carrier number)',
       capability: 'voice',
       keys: [
         'VAPI_API_KEY',

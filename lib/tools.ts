@@ -9,7 +9,8 @@ const iso = z.iso.datetime({ offset: true });
 export async function executeTool(tx: Tx, call: Entity, toolCall: Data) {
   await lockOrg(tx);
   const id = z.string().min(1).max(200).parse(toolCall.id);
-  const prior = (await list(tx, 'call_events')).find((x) => x.data.toolCallId === id);
+  const [prior] =
+    await tx`select data from call_events where org_id=current_setting('app.org_id')::uuid and data->>'toolCallId'=${id}`;
   if (prior) return prior.data.result;
   if (!call.contact_id) throw new Error('Call is not bound to a contact');
   const lead = await get(tx, 'contacts', call.contact_id);

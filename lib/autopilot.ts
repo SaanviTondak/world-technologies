@@ -114,7 +114,7 @@ export async function supervise(tx: Tx, contactId: string, payload: Data) {
   const cfg = await policy(tx);
   if (!cfg?.enabled) return;
   const lead = await get(tx, 'contacts', contactId);
-  if (!cfg.sources.includes(lead.data.source)) return;
+  if (lead.data.voiceTest || !cfg.sources.includes(lead.data.source)) return;
   const key = String(payload.eventKey);
   if ((await list(tx, 'agent_decisions', contactId)).some((d) => d.data.eventKey === key)) return;
   const c = await caseFor(tx, lead);

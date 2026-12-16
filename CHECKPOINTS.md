@@ -50,3 +50,9 @@ The feature branch and `git log` are the source of truth for checkpoint commit I
 - Agent desk includes industry/search/seed/directory rules, cadence and caps, review-first/automatic admission, source evidence, run estimates/issues, manual exclusion/admission, provider-acceptance review and separate discovery pause controls. Added fictional discovery demonstration through the actual parser and downstream calling workflow.
 - All 70 unit/database/provider tests and five production-browser tests pass; desktop/mobile screenshots inspected. TypeScript, lint, formatting and production build pass. Local app/worker use demo mode. Real search key/account, reviewed source URLs/queries and operator basis are account/configuration dependencies; voice activation remains separate.
 - No real prospect crawl/search, outreach, service purchase or public deployment occurred. Resume from PROSPECT_DISCOVERY.md for setup and known crawler limits. Git log/upstream record checkpoint identities; no secrets or prospect data are committed.
+
+## Browser voice test without a carrier — 2026-12-16
+
+- Added admin-only `/voice-test`: real Vapi web call (ElevenLabs/Deepgram/LLM/tools) bound to a server-created, never-contactable persona via a restricted public JWT and provider-verified webhook binding. Browser voice readiness is separate from phone outbound readiness.
+- Webhook hot path: indexed call/tool lookups; per-utterance transcript webhooks removed (republish assistants). Test runs no longer read `.env` and refuse non-local databases.
+- 76 tests, five browser tests, TypeScript, lint, formatting and build pass. Real-account verification pending owner setup (Supabase test project, Vapi credential, tunnel). Carrier remains parked.

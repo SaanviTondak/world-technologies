@@ -17,6 +17,19 @@ const config: NextConfig = {
           },
         ],
       },
+      {
+        // Browser voice test only: microphone plus Vapi/Daily WebRTC signalling.
+        // Later entries override earlier ones for the same header key.
+        source: '/voice-test',
+        headers: [
+          { key: 'Permissions-Policy', value: 'microphone=(self), camera=()' },
+          {
+            key: 'Content-Security-Policy',
+            value:
+              "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.daily.co; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.vapi.ai wss://api.vapi.ai https://*.daily.co wss://*.daily.co; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+          },
+        ],
+      },
     ];
   },
 };
